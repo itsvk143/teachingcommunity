@@ -5,21 +5,7 @@ import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 import Link from "next/link";
 import { ArrowLeft, Loader2, MessageSquarePlus } from "lucide-react";
-
-const getAvailableCategories = (role) => {
-    if (role === 'admin') return ["General", "Teacher", "Non-Teacher", "Coaching", "School", "Home Tuition", "Consultant", "Parents", "Student", "BOARD", "NEET", "JEE", "SSC", "PSC", "BANKING", "NEET/JEE", "FOUNDATION", "OTHER"];
-    const base = ["General"];
-    switch (role) {
-        case 'teacher': return [...base, "Teacher", "NEET/JEE", "BOARD", "FOUNDATION", "PSC", "BANKING"];
-        case 'non-teacher': return [...base, "Non-Teacher"];
-        case 'school': return [...base, "School"];
-        case 'coaching': return [...base, "Coaching", "NEET/JEE", "BOARD", "FOUNDATION", "PSC", "BANKING"];
-        case 'parent': return [...base, "Parents"];
-        case 'student': return [...base, "Student", "BOARD", "NEET", "JEE", "SSC", "PSC", "BANKING", "OTHER"];
-        case 'consultant': return [...base, "Consultant"];
-        default: return base; // should not reach here due to block
-    }
-};
+import { getAllowedDiscussionCategories } from "@/lib/discussionCategories";
 
 export default function NewDiscussion() {
     const { data: session, status } = useSession();
@@ -34,8 +20,8 @@ export default function NewDiscussion() {
     });
 
     const userRole = session?.user?.role;
-    const isUnregistered = status === "unauthenticated" || (session && userRole === "user");
-    const allowedCategories = getAvailableCategories(userRole);
+    const isUnregistered = status === "unauthenticated" || (session && (!userRole || userRole === "user"));
+    const allowedCategories = getAllowedDiscussionCategories(userRole);
 
     if (status === "loading") {
         return <div className="min-h-screen flex items-center justify-center">Loading...</div>;
@@ -51,7 +37,7 @@ export default function NewDiscussion() {
                     <div className="w-20 h-20 bg-blue-50 rounded-full flex items-center justify-center mx-auto mb-6 border border-blue-100">
                         <MessageSquarePlus className="h-10 w-10 text-blue-600" />
                     </div>
-                    <h2 className="text-2xl md:text-3xl font-extrabold text-gray-900 mb-4 tracking-tight">Access Restricted</h2>
+                    <h1 className="text-2xl md:text-3xl font-extrabold text-gray-900 mb-4 tracking-tight">Access Restricted</h1>
                     <p className="text-gray-600 text-lg mb-8 leading-relaxed">
                         Complete your profile registration to start a new discussion.
                     </p>

@@ -201,7 +201,7 @@ export default function TeacherDetail({ teacher }) {
           </div>
 
           <div className="pt-6">
-            <Link href="/teacher" className="inline-block bg-green-600 hover:bg-green-700 px-6 py-3 rounded-lg text-white font-medium transition-colors">
+            <Link href="/teacherspublic" className="inline-block bg-green-600 hover:bg-green-700 px-6 py-3 rounded-lg text-white font-medium transition-colors">
               ← Back to Teacher List
             </Link>
           </div>

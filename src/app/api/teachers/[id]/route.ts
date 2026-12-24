@@ -3,6 +3,8 @@ import { isValidObjectId, Types } from 'mongoose';
 import dbConnect from '@/lib/dbConnect';
 import Teacher from '@/model/Teacher';
 import { isOwnerOrAdmin, pickAllowedFields, requireAuth } from '@/lib/security';
+import { getViewerAccess, sanitizeTeacherDetail } from '@/lib/privacy';
+import { isValidImageInput, normalizeImageUrl } from '@/lib/imageUtils';
 
 const TEACHER_ALLOWED_UPDATE_FIELDS = [
   'name',
@@ -59,6 +61,7 @@ export async function GET(
     }
 
     await dbConnect();
+    const viewer = await getViewerAccess();
 
     const teacher = await Teacher.findOne({ _id: new Types.ObjectId(id) }).lean();
 
@@ -69,7 +72,7 @@ export async function GET(
       );
     }
 
-    return NextResponse.json(teacher);
+    return NextResponse.json(sanitizeTeacherDetail(teacher, viewer));
   } catch (err) {
     console.error('Error fetching teacher:', err);
     return NextResponse.json(
@@ -113,6 +116,13 @@ export async function PUT(
       : TEACHER_ALLOWED_UPDATE_FIELDS;
 
     const safeUpdateData = pickAllowedFields<Record<string, unknown>>(data, allowedFields);
+
+    if (safeUpdateData.photoUrl !== undefined && !isValidImageInput(safeUpdateData.photoUrl)) {
+      return NextResponse.json({ error: 'Invalid photoUrl format' }, { status: 400 });
+    }
+    if (safeUpdateData.photoUrl) {
+      safeUpdateData.photoUrl = normalizeImageUrl(safeUpdateData.photoUrl) || '';
+    }
 
     if (typeof safeUpdateData.email === 'string') {
       safeUpdateData.email = safeUpdateData.email.trim().toLowerCase();

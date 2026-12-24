@@ -7,7 +7,7 @@ import { authOptions } from '@/lib/auth';
 
 // Server rendering for better SEO & performance
 export const metadata = {
-    title: 'Job Vacancies | Teaching Community',
+    title: 'Job Vacancies',
     description: 'Browse the latest teaching and non-teaching job vacancies across India.',
 };
 

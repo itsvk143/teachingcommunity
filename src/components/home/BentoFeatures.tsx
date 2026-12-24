@@ -58,9 +58,9 @@ export default function BentoFeatures() {
                             <div className="w-12 h-12 bg-white/20 backdrop-blur-sm rounded-xl flex items-center justify-center text-white mb-6">
                                 <ShieldCheck className="w-6 h-6" />
                             </div>
-                            <h3 className="text-2xl font-bold mb-3">100% Verified Profiles</h3>
+                            <h3 className="text-2xl font-bold mb-3">Admin-Moderated Listings</h3>
                             <p className="text-blue-100 mb-8 leading-relaxed">
-                                Trust is our currency. Every teacher and institute profile undergoes a strict verification process to ensure authenticity.
+                                Trust matters in hiring. Profiles and institute listings can be reviewed and verified by administrators to improve transparency.
                             </p>
 
                             <div className="mt-auto bg-white/10 backdrop-blur p-4 rounded-xl border border-white/10">
@@ -69,8 +69,8 @@ export default function BentoFeatures() {
                                         <UserCheck className="w-6 h-6 text-blue-600" />
                                     </div>
                                     <div>
-                                        <p className="font-bold text-sm">Verification Status</p>
-                                        <p className="text-xs text-blue-200">Documents Checked</p>
+                                        <p className="font-bold text-sm">Profile Review</p>
+                                        <p className="text-xs text-blue-200">Moderated Directory</p>
                                     </div>
                                     <CheckCircle className="ml-auto w-5 h-5 text-green-400" />
                                 </div>
@@ -79,8 +79,8 @@ export default function BentoFeatures() {
                                         <ShieldCheck className="w-6 h-6 text-blue-600" />
                                     </div>
                                     <div>
-                                        <p className="font-bold text-sm">Identity</p>
-                                        <p className="text-xs text-blue-200">Aadhaar/PAN Verified</p>
+                                        <p className="font-bold text-sm">Privacy Controls</p>
+                                        <p className="text-xs text-blue-200">Role-Gated Contact Access</p>
                                     </div>
                                     <CheckCircle className="ml-auto w-5 h-5 text-green-400" />
                                 </div>
@@ -97,8 +97,8 @@ export default function BentoFeatures() {
                         <div className="w-12 h-12 bg-orange-100 rounded-xl flex items-center justify-center text-orange-600 mb-6">
                             <Zap className="w-6 h-6" />
                         </div>
-                        <h3 className="text-xl font-bold text-gray-900 mb-3">Zero Commission</h3>
-                        We don&apos;t charge a cut from your salary or hiring budget. A transparent subscription model for institutes, and free for teachers.
+                        <h3 className="text-xl font-bold text-gray-900 mb-3">Direct Hiring</h3>
+                        Connect directly between educators, coaching institutes, and schools with built-in vacancy listings and messaging.
                     </motion.div>
 
                     {/* Card 4: CTA */}

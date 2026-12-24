@@ -31,7 +31,7 @@ export default function ParentDashboard() {
       // Attempting to fetch specific role for current user:
       // The previous dashboard fetched `/api/hometuition?email=${email}`. simple.
 
-      const res = await fetch(`/api/hometuition?email=${session.user.email}`);
+      const res = await fetch(`/api/hometuition?email=${encodeURIComponent(session.user.email)}`);
       const data = await res.json();
       if (Array.isArray(data)) {
         // Filter for role 'Parent'

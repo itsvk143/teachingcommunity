@@ -71,12 +71,16 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       return NextResponse.json({ error: 'Coaching not found' }, { status: 404 });
     }
 
-    // Recalculate average rating
+    // Recalculate average rating and review count using canonical CoachingSchema fields
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const totalRating = coaching.platform_reviews.reduce((acc: number, r: any) => acc + r.rating, 0);
-    const avgRating = totalRating / coaching.platform_reviews.length;
+    const reviewCount = coaching.platform_reviews.length;
+    const avgRating = reviewCount > 0 ? totalRating / reviewCount : 0;
 
-    await Coaching.findByIdAndUpdate(id, { platform_reviews_rating: avgRating });
+    await Coaching.findByIdAndUpdate(id, {
+      platform_rating: avgRating,
+      platform_reviews_count: reviewCount,
+    });
 
     return NextResponse.json({ message: 'Review added', review });
   } catch (error) {
@@ -136,7 +140,11 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
 
     // SCENARIO 2: User Editing Review
     if (rating !== undefined && comment !== undefined) {
-      // Find the review
+      const numRating = Number(rating);
+      if (!Number.isFinite(numRating) || numRating < 1 || numRating > 5 || typeof comment !== 'string' || !comment.trim()) {
+        return NextResponse.json({ error: 'Valid rating (1-5) and comment are required' }, { status: 400 });
+      }
+
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const reviewIndex = coaching.platform_reviews.findIndex((r: any) => r._id.toString() === reviewId);
       if (reviewIndex === -1) return NextResponse.json({ error: 'Review not found' }, { status: 404 });
@@ -149,15 +157,15 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       }
 
       // Update fields
-      coaching.platform_reviews[reviewIndex].rating = rating;
-      coaching.platform_reviews[reviewIndex].comment = comment;
-      // Optional: Update timestamp or add editedAt field if schema allowed (skipping for now to stick to schema)
+      coaching.platform_reviews[reviewIndex].rating = numRating;
+      coaching.platform_reviews[reviewIndex].comment = comment.trim();
 
-      // Recalculate Average Rating
+      // Recalculate Average Rating & Count
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const totalRating = coaching.platform_reviews.reduce((acc: number, r: any) => acc + r.rating, 0);
-      const avgRating = totalRating / coaching.platform_reviews.length;
-      coaching.platform_reviews_rating = avgRating;
+      const reviewCount = coaching.platform_reviews.length;
+      coaching.platform_rating = reviewCount > 0 ? totalRating / reviewCount : 0;
+      coaching.platform_reviews_count = reviewCount;
 
       await coaching.save();
       return NextResponse.json({ message: 'Review updated', review: coaching.platform_reviews[reviewIndex] });
@@ -207,21 +215,21 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
     // Remove review
     await Coaching.findByIdAndUpdate(id, {
       $pull: { platform_reviews: { _id: reviewId } },
-      $inc: { platform_reviews_count: -1 }
     });
 
-    // Fetch fresh data to recalculate specific rating if needed, but simple removal is often enough. 
-    // Ideally we should recalculate the average.
     const updatedCoaching = await Coaching.findById(id);
-    if (updatedCoaching.platform_reviews.length > 0) {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const totalRating = updatedCoaching.platform_reviews.reduce((acc: number, r: any) => acc + r.rating, 0);
-      const avgRating = totalRating / updatedCoaching.platform_reviews.length;
-      updatedCoaching.platform_rating = avgRating;
-    } else {
-      updatedCoaching.platform_rating = 0;
+    if (updatedCoaching) {
+      const reviewCount = updatedCoaching.platform_reviews.length;
+      if (reviewCount > 0) {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const totalRating = updatedCoaching.platform_reviews.reduce((acc: number, r: any) => acc + r.rating, 0);
+        updatedCoaching.platform_rating = totalRating / reviewCount;
+      } else {
+        updatedCoaching.platform_rating = 0;
+      }
+      updatedCoaching.platform_reviews_count = reviewCount;
+      await updatedCoaching.save();
     }
-    await updatedCoaching.save();
 
     return NextResponse.json({ message: 'Review deleted' });
 

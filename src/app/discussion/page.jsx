@@ -5,33 +5,19 @@ import dbConnect from "@/lib/dbConnect";
 import Discussion from "@/model/Discussion";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
-
-const getAvailableCategories = (role) => {
-    if (role === 'admin') return ["All", "General", "Teacher", "Non-Teacher", "Coaching", "School", "Home Tuition", "Consultant", "Parents", "Student", "BOARD", "NEET", "JEE", "SSC", "PSC", "BANKING", "NEET/JEE", "FOUNDATION", "OTHER"];
-    const base = ["All", "General"];
-    switch (role) {
-        case 'teacher': return [...base, "Teacher", "NEET/JEE", "BOARD", "FOUNDATION", "PSC", "BANKING"];
-        case 'non-teacher': return [...base, "Non-Teacher"];
-        case 'school': return [...base, "School"];
-        case 'coaching': return [...base, "Coaching", "NEET/JEE", "BOARD", "FOUNDATION", "PSC", "BANKING"];
-        case 'parent': return [...base, "Parents"];
-        case 'student': return [...base, "Student", "BOARD", "NEET", "JEE", "SSC", "PSC", "BANKING", "OTHER"];
-        case 'consultant': return [...base, "Consultant"];
-        default: return base;
-    }
-};
+import { getAllowedDiscussionCategories } from "@/lib/discussionCategories";
 
 export default async function DiscussionPage() {
     const session = await getServerSession(authOptions);
     const userRole = session?.user?.role;
-    const isUnregistered = !session || userRole === "user";
+    const isUnregistered = !session || !userRole || userRole === "user";
 
     // Stop execution early and just render the "Access Restricted" blank state via client
     if (isUnregistered) {
         return <DiscussionClient initialDiscussions={[]} allowedCategories={[]} isUnregistered={true} />;
     }
 
-    const allowedCategories = getAvailableCategories(userRole);
+    const allowedCategories = ["All", ...getAllowedDiscussionCategories(userRole)];
 
     await dbConnect();
 

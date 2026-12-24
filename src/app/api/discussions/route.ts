@@ -1,16 +1,21 @@
 import { NextResponse } from 'next/server';
 import dbConnect from '@/lib/dbConnect';
 import Discussion from '@/model/Discussion';
-import User from '@/model/User';
 import { getServerSession, type AuthOptions } from 'next-auth';
 import { authOptions } from '@/lib/auth';
+import { checkUserSuspension } from '@/lib/security';
+import {
+    canRoleAccessDiscussionCategory,
+    getAllowedDiscussionCategories,
+    isValidDiscussionCategory,
+} from '@/lib/discussionCategories';
 
 // GET all discussions
 export async function GET(req: Request) {
     try {
         const session = await getServerSession(authOptions as AuthOptions);
         const userRole = (session?.user as { role?: string })?.role;
-        const isUnregistered = !session || userRole === 'user';
+        const isUnregistered = !session || !userRole || userRole === 'user';
 
         if (isUnregistered) {
             return NextResponse.json(
@@ -27,50 +32,31 @@ export async function GET(req: Request) {
         const query: Record<string, unknown> = {};
 
         if (userRole !== 'admin') {
-            // Determine allowed categories for this user
-            const allowed = ["General"];
-            switch (userRole) {
-                case 'teacher': allowed.push("Teacher", "NEET/JEE", "BOARD", "FOUNDATION", "PSC", "BANKING"); break;
-                case 'non-teacher': allowed.push("Non-Teacher"); break;
-                case 'school': allowed.push("School"); break;
-                case 'coaching': allowed.push("Coaching", "NEET/JEE", "BOARD", "FOUNDATION", "PSC", "BANKING"); break;
-                case 'parent': allowed.push("Parents"); break;
-                case 'student': allowed.push("Student", "BOARD", "NEET", "JEE", "SSC", "PSC", "BANKING", "OTHER"); break;
-                case 'consultant': allowed.push("Consultant"); break;
-            }
-
-            // If a specific category was requested, ensure it's allowed
+            const allowed = getAllowedDiscussionCategories(userRole);
             if (requestedCategory && requestedCategory !== 'All') {
                 if (allowed.includes(requestedCategory)) {
                     query.category = requestedCategory;
                 } else {
-                    // Fallback to only their allowed categories if they requested something else
                     query.category = { $in: allowed };
                 }
             } else {
-                // Return all allowed categories
                 query.category = { $in: allowed };
             }
-        } else {
-            // Admin can see all, apply standard filtering
-            if (requestedCategory && requestedCategory !== 'All') {
-                query.category = requestedCategory;
-            }
+        } else if (requestedCategory && requestedCategory !== 'All') {
+            query.category = requestedCategory;
         }
 
         const discussions = await Discussion.find(query)
             .sort({ createdAt: -1 })
-            // Fetch the document to accurately count replies
             .lean();
 
-        // Map to include a replyCount instead of sending the full array to the client
-        const mapped = discussions.map(d => {
-            const dRecord = d as Record<string, unknown>;
+        const mapped = discussions.map((d) => {
+            const dRecord = { ...(d as Record<string, unknown>) };
             const replyCount = Array.isArray(dRecord.replies) ? dRecord.replies.length : 0;
-            const { replies: _replies, ...rest } = dRecord;
+            delete dRecord.replies;
             return {
-                ...rest,
-                replyCount
+                ...dRecord,
+                replyCount,
             };
         });
 
@@ -96,42 +82,58 @@ export async function POST(req: Request) {
             );
         }
 
+        const { role, id, email, name } = session.user as { role: string; id: string; email: string; name: string };
+        if (!role || role === 'user') {
+            return NextResponse.json(
+                { error: 'Unauthorized: Complete profile registration before creating discussions.' },
+                { status: 403 }
+            );
+        }
+
         await dbConnect();
         const body = await req.json();
 
-        if (!body.title || !body.content || !body.category) {
+        const title = typeof body?.title === 'string' ? body.title.trim() : '';
+        const content = typeof body?.content === 'string' ? body.content.trim() : '';
+        const category = typeof body?.category === 'string' ? body.category.trim() : '';
+
+        if (!title || !content || !category) {
             return NextResponse.json(
                 { error: 'Title, content, and category are required.' },
                 { status: 400 }
             );
         }
 
-        const { role, id, email, name } = session.user as { role: string; id: string; email: string; name: string };
+        if (!isValidDiscussionCategory(category)) {
+            return NextResponse.json(
+                { error: 'Invalid discussion category.' },
+                { status: 400 }
+            );
+        }
 
-        // Check for suspension
-        const dbUser = await User.findById(id).lean() as Record<string, unknown>;
-        if (dbUser?.isSuspended) {
-            if (!dbUser.suspensionEndDate) {
-                return NextResponse.json(
-                    { error: 'Your account has been permanently suspended from participating in discussions.' },
-                    { status: 403 }
-                );
-            } else if (new Date() < new Date(dbUser.suspensionEndDate as string | number | Date)) {
-                return NextResponse.json(
-                    { error: `Your account is suspended from discussions until ${new Date(dbUser.suspensionEndDate as string | number | Date).toLocaleDateString()}.` },
-                    { status: 403 }
-                );
-            }
+        if (!canRoleAccessDiscussionCategory(role, category)) {
+            return NextResponse.json(
+                { error: 'Forbidden: Your account role cannot post in this category.' },
+                { status: 403 }
+            );
+        }
+
+        const suspension = await checkUserSuspension(id, email);
+        if (suspension.suspended) {
+            return NextResponse.json(
+                { error: suspension.message || 'Your account is suspended from participating in discussions.' },
+                { status: 403 }
+            );
         }
 
         const newDiscussion = await Discussion.create({
-            title: body.title,
-            content: body.content,
-            category: body.category,
+            title,
+            content,
+            category,
             authorId: id,
             authorEmail: email,
             authorName: name || 'Anonymous',
-            authorRole: role || 'user',
+            authorRole: role,
             replies: []
         });
 

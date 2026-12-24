@@ -9,15 +9,9 @@ import {
   Award, Calendar, CheckCircle2, Building2, Layers, Send, X
 } from 'lucide-react';
 import { TEACHING_CATEGORIES } from '@/utils/teachingCategories';
+import { normalizeImageUrl } from '@/lib/imageUtils';
 
-const getDirectImageUrl = (url) => {
-  if (!url) return null;
-  if (url.includes('drive.google.com') && url.includes('/d/')) {
-    const id = url.split('/d/')[1].split('/')[0];
-    return `https://drive.google.com/uc?export=view&id=${id}`;
-  }
-  return url;
-};
+const getDirectImageUrl = normalizeImageUrl;
 
 const ensureAbsoluteUrl = (url) => {
   if (!url) return '#';
@@ -52,8 +46,8 @@ const TeacherProfileView = ({ teacher, canViewSalary, canMessage }) => {
 
   const handleSendMessage = async (e) => {
     e.preventDefault();
-    if (!teacher.email) {
-      alert("This profile does not have an associated email address.");
+    if (!teacher.email && !teacher._id) {
+      alert("This profile cannot receive messages.");
       return;
     }
 
@@ -63,7 +57,9 @@ const TeacherProfileView = ({ teacher, canViewSalary, canMessage }) => {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          receiverEmail: teacher.email,
+          receiverEmail: teacher.email || undefined,
+          receiverId: teacher._id,
+          receiverType: 'teacher',
           subject: messageForm.subject,
           content: messageForm.content
         })
@@ -103,7 +99,11 @@ const TeacherProfileView = ({ teacher, canViewSalary, canMessage }) => {
 
   const formatDob = (dob, visibility) => {
     if (!dob) return null;
+    if (typeof dob === 'string' && /^\d{2}\/\d{2}\/XXXX$/i.test(dob.trim())) {
+      return dob.trim();
+    }
     const d = new Date(dob);
+    if (Number.isNaN(d.getTime())) return null;
     if (visibility === 'mask_year') {
       const day = d.getDate().toString().padStart(2, '0');
       const month = (d.getMonth() + 1).toString().padStart(2, '0');
@@ -113,7 +113,7 @@ const TeacherProfileView = ({ teacher, canViewSalary, canMessage }) => {
   };
 
   const showDob = teacher.dobVisibility === 'everyone' || teacher.dobVisibility === 'mask_year' || (teacher.dobVisibility === 'hr_only' && canViewSalary);
-  const showContact = !teacher.contactVisibility || teacher.contactVisibility === 'everyone' || (teacher.contactVisibility === 'hr_only' && canViewSalary);
+  const showContact = teacher.canViewContact !== undefined ? teacher.canViewContact : (!teacher.contactVisibility || teacher.contactVisibility === 'everyone' || (teacher.contactVisibility === 'hr_only' && canViewSalary));
 
   return (
     <>
@@ -172,7 +172,7 @@ const TeacherProfileView = ({ teacher, canViewSalary, canMessage }) => {
 
                 {/* Connections */}
                 <div className="flex flex-wrap gap-6 text-sm text-gray-500 font-medium pt-1">
-                  {teacher.email && (
+                  {teacher.email && showContact && (
                     <div className="flex items-center gap-2 hover:text-blue-600 transition-colors">
                       <Mail className="w-4 h-4" /> {teacher.email}
                     </div>
@@ -195,7 +195,7 @@ const TeacherProfileView = ({ teacher, canViewSalary, canMessage }) => {
                     <Send className="w-4 h-4" /> Message / Offer
                   </button>
                 )}
-                {teacher.resumeLink && (
+                {teacher.resumeLink && showContact && (
                   <a href={teacher.resumeLink} target="_blank" rel="noopener noreferrer"
                     className="flex items-center justify-center gap-2 bg-slate-900 hover:bg-slate-800 text-white px-6 py-2.5 rounded-xl font-semibold transition shadow-lg shadow-slate-200 w-full">
                     <FileText className="w-4 h-4" /> View Resume

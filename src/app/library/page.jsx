@@ -4,7 +4,7 @@ import { BookOpen, ArrowLeft, Construction } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
 export const metadata = {
-    title: 'Library | Teaching Community',
+    title: 'Library',
     description: 'Access study materials, books, and resources.',
 };
 
@@ -55,41 +55,51 @@ export default function LibraryPage() {
                         We're building a comprehensive collection of e-books, study materials, and academic resources for our community.
                     </p>
 
-                    {/* Category Buttons */}
-                    <div className="flex flex-wrap justify-center gap-2 mb-8 w-full">
-                        {[
-                            { label: 'NEET', href: 'https://cvksir.in/neetchemistry' },
-                            { label: 'JEE MAINS', href: 'https://cvksir.in/jeemainschemistry' },
-                            { label: 'JEE ADVANCE', href: 'https://cvksir.in/jeeadvancechemistry' },
-                            { label: 'CBSE 10 BOARD' },
-                            { label: 'CBSE 12 BOARD' },
-                            { label: 'OLYMPIAD' },
-                            { label: 'IMPORTANT BOOKS' },
-                            { label: 'FIITJEE MATERIALS' },
-                            { label: 'RESONANCE MATERIALS' },
-                            { label: 'AAKASH MATERIALS' },
-                            { label: 'NARAYANA MATERIALS' },
-                            { label: 'ALLEN MATERIALS' }
-                        ].map((category) => (
-                            category.href ? (
+                    {/* Available External Resource Links & Planned Topics */}
+                    <div className="w-full mb-8 space-y-4">
+                        <div className="flex flex-wrap justify-center gap-2">
+                            {[
+                                { label: 'NEET', href: 'https://cvksir.in/neetchemistry' },
+                                { label: 'JEE MAINS', href: 'https://cvksir.in/jeemainschemistry' },
+                                { label: 'JEE ADVANCE', href: 'https://cvksir.in/jeeadvancechemistry' },
+                            ].map((category) => (
                                 <a
                                     key={category.label}
                                     href={category.href}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    className="px-5 py-2.5 bg-white text-slate-800 text-sm font-bold rounded-full border border-gray-200 shadow-sm hover:border-blue-300 hover:text-blue-700 hover:shadow-md transition-all cursor-pointer"
+                                    className="px-5 py-2.5 bg-white text-slate-800 text-sm font-bold rounded-full border border-blue-200 shadow-sm hover:border-blue-400 hover:text-blue-700 hover:shadow-md transition-all cursor-pointer"
                                 >
                                     {category.label}
                                 </a>
-                            ) : (
-                                <button
-                                    key={category.label}
-                                    className="px-5 py-2.5 bg-white text-slate-800 text-sm font-bold rounded-full border border-gray-200 shadow-sm hover:border-blue-300 hover:text-blue-700 hover:shadow-md transition-all cursor-default"
-                                >
-                                    {category.label}
-                                </button>
-                            )
-                        ))}
+                            ))}
+                        </div>
+
+                        <div className="pt-2">
+                            <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-2">
+                                Planned Sections (Coming Soon)
+                            </p>
+                            <div className="flex flex-wrap justify-center gap-2">
+                                {[
+                                    'CBSE 10 BOARD',
+                                    'CBSE 12 BOARD',
+                                    'OLYMPIAD',
+                                    'IMPORTANT BOOKS',
+                                    'FIITJEE MATERIALS',
+                                    'RESONANCE MATERIALS',
+                                    'AAKASH MATERIALS',
+                                    'NARAYANA MATERIALS',
+                                    'ALLEN MATERIALS',
+                                ].map((topic) => (
+                                    <span
+                                        key={topic}
+                                        className="px-4 py-1.5 bg-gray-100 text-gray-500 text-xs font-semibold rounded-full border border-gray-200 select-none"
+                                    >
+                                        {topic}
+                                    </span>
+                                ))}
+                            </div>
+                        </div>
                     </div>
 
                     <Link href="/" passHref>

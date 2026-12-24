@@ -34,6 +34,8 @@ const PostTuitionContent = () => {
     tuitionType: 'One-to-One',
     tutorGenderPreference: 'Flexible',
     role: 'Parent', // Default
+    allowDirectContact: false,
+    contactPreference: 'in_app',
   });
 
   useEffect(() => {
@@ -321,6 +323,28 @@ const PostTuitionContent = () => {
                   onChange={handleChange}
                 />
               </div>
+
+              {form.role === 'Parent' && (
+                <div className="p-4 rounded-xl bg-blue-50/70 border border-blue-100 space-y-2">
+                  <label className="text-sm font-semibold text-gray-800 block">Contact Privacy Preference</label>
+                  <select
+                    name="contactPreference"
+                    value={form.contactPreference}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setForm(prev => ({
+                        ...prev,
+                        contactPreference: val,
+                        allowDirectContact: val !== 'in_app',
+                      }));
+                    }}
+                    className="w-full px-4 py-2.5 bg-white border border-gray-200 rounded-lg text-sm outline-none focus:ring-2 focus:ring-blue-500"
+                  >
+                    <option value="in_app">In-App Inbox Enquiries Only (Recommended - Phone Private)</option>
+                    <option value="both">Allow Verified Tutors/Institutes to View Phone &amp; Message</option>
+                  </select>
+                </div>
+              )}
             </div>
 
             <div className="pt-6 flex gap-3 border-t border-gray-100">

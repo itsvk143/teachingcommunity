@@ -209,14 +209,23 @@ export default function HomeTuitionList() {
                 </div>
 
                 {/* Card Footer */}
-                <div className="p-6 pt-0 mt-auto">
-                  <a
-                    href={`tel:${post.contact}`}
-                    className="flex items-center justify-center gap-2 w-full py-3 rounded-xl border-2 border-blue-50 text-blue-600 font-bold hover:bg-blue-600 hover:text-white hover:border-blue-600 transition-all duration-200 group/btn"
-                  >
-                    <Phone className="w-4 h-4 transition-transform group-hover/btn:rotate-12" />
-                    <span>Contact Now</span>
-                  </a>
+                <div className="p-6 pt-0 mt-auto flex flex-col gap-2">
+                  {post.contact && post.canViewContact ? (
+                    <a
+                      href={`tel:${post.contact}`}
+                      className="flex items-center justify-center gap-2 w-full py-3 rounded-xl border-2 border-blue-50 text-blue-600 font-bold hover:bg-blue-600 hover:text-white hover:border-blue-600 transition-all duration-200 group/btn"
+                    >
+                      <Phone className="w-4 h-4 transition-transform group-hover/btn:rotate-12" />
+                      <span>Contact Now</span>
+                    </a>
+                  ) : (
+                    <Link
+                      href={`/hometuition/${post._id}`}
+                      className="flex items-center justify-center gap-2 w-full py-3 rounded-xl border-2 border-blue-50 text-blue-600 font-bold hover:bg-blue-600 hover:text-white hover:border-blue-600 transition-all duration-200"
+                    >
+                      <span>View &amp; Enquire</span>
+                    </Link>
+                  )}
                 </div>
 
               </div>

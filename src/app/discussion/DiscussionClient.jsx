@@ -40,7 +40,7 @@ export default function DiscussionClient({ initialDiscussions, allowedCategories
                     <div className="w-20 h-20 bg-blue-50 rounded-full flex items-center justify-center mx-auto mb-6 border border-blue-100">
                         <MessageSquare className="h-10 w-10 text-blue-600" />
                     </div>
-                    <h2 className="text-2xl md:text-3xl font-extrabold text-gray-900 mb-4 tracking-tight">Access Restricted</h2>
+                    <h1 className="text-2xl md:text-3xl font-bold text-gray-900 mb-4 tracking-tight">Community Discussion Access Restricted</h1>
                     <p className="text-gray-600 text-lg mb-8 leading-relaxed">
                         Complete your profile registration to participate in the community discussion.
                     </p>

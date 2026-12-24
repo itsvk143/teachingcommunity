@@ -8,27 +8,19 @@ import {
   Plus,
   MapPin,
   Briefcase,
-  Mail,
   Filter,
-  User,
   Loader2,
   Layers,
   BookOpen
 } from 'lucide-react';
 import { TEACHING_CATEGORIES } from '@/utils/teachingCategories';
 import { STATE_OPTIONS, CITIES_BY_STATE } from '@/utils/indianCities';
+import { normalizeImageUrl } from '@/lib/imageUtils';
 
 const ALL_EXAMS = Array.from(new Set(Object.values(TEACHING_CATEGORIES).flatMap(c => c.exams))).sort();
 const ALL_SUBJECTS = Array.from(new Set(Object.values(TEACHING_CATEGORIES).flatMap(c => c.subjects))).sort();
 
-const getDirectImageUrl = (url) => {
-  if (!url) return null;
-  if (url.includes('drive.google.com') && url.includes('/d/')) {
-    const id = url.split('/d/')[1].split('/')[0];
-    return `https://drive.google.com/uc?export=view&id=${id}`;
-  }
-  return url;
-};
+const getDirectImageUrl = normalizeImageUrl;
 
 export default function TeachersPublicClient({ initialTeachers }) {
   const { data: session } = useSession();
@@ -54,11 +46,14 @@ export default function TeachersPublicClient({ initialTeachers }) {
   /* ================= MULTI-PARAMETER FILTER ================= */
   useEffect(() => {
     const filtered = teachers.filter((teacher) => {
-      // Combined search logic (Name OR Email)
+      // Combined search logic (Name, Subject, or City)
       const searchLower = filters.search.toLowerCase();
       const nameMatch = teacher.name?.toLowerCase().includes(searchLower);
-      const emailMatch = teacher.email?.toLowerCase().includes(searchLower);
-      const isSearchMatch = !filters.search || nameMatch || emailMatch;
+      const cityMatchSearch = teacher.city?.toLowerCase().includes(searchLower);
+      const subjectSearch = Array.isArray(teacher.subject)
+        ? teacher.subject.join(', ').toLowerCase().includes(searchLower)
+        : teacher.subject?.toLowerCase().includes(searchLower);
+      const isSearchMatch = !filters.search || nameMatch || cityMatchSearch || subjectSearch;
 
       const subjectMatch = Array.isArray(teacher.subject)
         ? teacher.subject.join(', ').toLowerCase().includes(filters.subject.toLowerCase())
@@ -143,7 +138,7 @@ export default function TeachersPublicClient({ initialTeachers }) {
               </div>
               <input
                 name="search"
-                placeholder="Search Name or Email"
+                placeholder="Search by Name, Subject, or City"
                 value={filters.search}
                 onChange={handleChange}
                 className="pl-10 w-full p-3 bg-gray-50 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none transition text-sm"
@@ -341,10 +336,11 @@ export default function TeachersPublicClient({ initialTeachers }) {
                               <span className="truncate">{teacher.experience ? `${teacher.experience} Years Experience` : 'Experience N/A'}</span>
                             </div>
 
-                            <div className="flex items-center gap-2 text-sm text-gray-600 truncate">
-                              <Mail className="w-4 h-4 text-blue-500 shrink-0" />
-                              <span className="truncate">{teacher.email || 'No email provided'}</span>
-                            </div>
+                            {teacher.designation && (
+                              <div className="flex items-center gap-2 text-xs text-indigo-700 font-semibold">
+                                <span>{teacher.designation}</span>
+                              </div>
+                            )}
 
                             {teacher.currentInstitute && (
                               <div className="flex items-center gap-2 text-sm text-gray-600 truncate mt-2">
@@ -406,7 +402,7 @@ export default function TeachersPublicClient({ initialTeachers }) {
                   </p>
                   <button
                     onClick={() => {
-                      setFilters({ search: '', subject: '', experience: '', state: '', city: '', exam: '' });
+                      setFilters({ search: '', category: '', subject: '', experience: '', state: '', city: '', exam: '' });
                       setCurrentPage(1);
                     }}
                     className="mt-4 text-blue-600 font-medium hover:underline"

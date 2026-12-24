@@ -16,6 +16,7 @@ export async function GET() {
         }
 
         const { role, email } = session.user as { role: string; email: string };
+        const normalizedEmail = email.trim().toLowerCase();
         const allowedSenderRoles = ['coaching', 'school', 'consultant', 'admin', 'hr', 'parent', 'student'];
 
         let canMessage = allowedSenderRoles.includes(role);
@@ -24,11 +25,11 @@ export async function GET() {
         if (!canMessage) {
             await dbConnect();
             const [hasCoaching, hasSchool, hasConsultant, hasParent, hasStudent] = await Promise.all([
-                Coaching.exists({ email }),
-                School.exists({ email }),
-                Consultant.exists({ email }),
-                ParentProfile.exists({ email }),
-                StudentProfile.exists({ email })
+                Coaching.exists({ email: normalizedEmail }),
+                School.exists({ email: normalizedEmail }),
+                Consultant.exists({ email: normalizedEmail }),
+                ParentProfile.exists({ userEmail: normalizedEmail }),
+                StudentProfile.exists({ userEmail: normalizedEmail })
             ]);
             canMessage = !!(hasCoaching || hasSchool || hasConsultant || hasParent || hasStudent);
         }

@@ -4,6 +4,7 @@ import dbConnect from '@/lib/dbConnect';
 import Vacancy from '@/model/Vacancy';
 import User from '@/model/User';
 import { isOwnerOrAdmin, pickAllowedFields, requireAuth } from '@/lib/security';
+import { getViewerAccess } from '@/lib/privacy';
 
 const VACANCY_ALLOWED_FIELDS = [
   'jobTitle',
@@ -45,18 +46,39 @@ export async function GET(
     }
 
     await dbConnect();
+    const viewer = await getViewerAccess();
 
-    const vacancy = await Vacancy.findById(id).populate({
-      path: 'postedBy',
-      model: User,
-      select: 'name',
-    });
+    const vacancy = await Vacancy.findById(id)
+      .populate({
+        path: 'postedBy',
+        model: User,
+        select: 'name',
+      })
+      .lean() as {
+        isApproved?: boolean;
+        postedBy?: { _id?: unknown } | string;
+      } | null;
 
     if (!vacancy) {
       return NextResponse.json(
         { error: 'Vacancy not found' },
         { status: 404 }
       );
+    }
+
+    const posterId =
+      vacancy.postedBy && typeof vacancy.postedBy === 'object' && '_id' in vacancy.postedBy
+        ? String(vacancy.postedBy._id)
+        : vacancy.postedBy
+          ? String(vacancy.postedBy)
+          : '';
+    const canViewUnapproved =
+      Boolean(vacancy.isApproved) ||
+      viewer.isAdmin ||
+      (viewer.isAuthenticated && !viewer.isSuspended && Boolean(viewer.user?.id) && posterId === String(viewer.user?.id));
+
+    if (!canViewUnapproved) {
+      return NextResponse.json({ error: 'Vacancy not found' }, { status: 404 });
     }
 
     return NextResponse.json(vacancy);

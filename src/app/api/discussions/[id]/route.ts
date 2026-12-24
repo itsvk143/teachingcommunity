@@ -3,34 +3,7 @@ import { isValidObjectId } from 'mongoose';
 import dbConnect from '@/lib/dbConnect';
 import Discussion from '@/model/Discussion';
 import { getSessionUser, requireAdmin } from '@/lib/security';
-
-function getAllowedDiscussionCategories(role?: string): string[] {
-  const allowed = ['General'];
-  switch (role) {
-    case 'teacher':
-      allowed.push('Teacher', 'NEET/JEE', 'BOARD', 'FOUNDATION', 'PSC', 'BANKING');
-      break;
-    case 'non-teacher':
-      allowed.push('Non-Teacher');
-      break;
-    case 'school':
-      allowed.push('School');
-      break;
-    case 'coaching':
-      allowed.push('Coaching', 'NEET/JEE', 'BOARD', 'FOUNDATION', 'PSC', 'BANKING');
-      break;
-    case 'parent':
-      allowed.push('Parents');
-      break;
-    case 'student':
-      allowed.push('Student', 'BOARD', 'NEET', 'JEE', 'SSC', 'PSC', 'BANKING', 'OTHER');
-      break;
-    case 'consultant':
-      allowed.push('Consultant');
-      break;
-  }
-  return allowed;
-}
+import { canRoleAccessDiscussionCategory } from '@/lib/discussionCategories';
 
 export async function GET(
   _req: Request,
@@ -65,8 +38,7 @@ export async function GET(
     }
 
     if (userRole !== 'admin') {
-      const allowed = getAllowedDiscussionCategories(userRole);
-      if (discussion.category && !allowed.includes(discussion.category)) {
+      if (!canRoleAccessDiscussionCategory(userRole, discussion.category)) {
         return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
       }
     }

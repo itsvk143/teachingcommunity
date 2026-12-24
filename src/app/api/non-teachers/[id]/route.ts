@@ -3,6 +3,8 @@ import { isValidObjectId } from 'mongoose';
 import dbConnect from '@/lib/dbConnect';
 import NonTeacher from '@/model/NonTeacher';
 import { isOwnerOrAdmin, pickAllowedFields, requireAuth } from '@/lib/security';
+import { getViewerAccess, sanitizeNonTeacherDetail } from '@/lib/privacy';
+import { isValidImageInput, normalizeImageUrl } from '@/lib/imageUtils';
 
 const NON_TEACHER_ALLOWED_FIELDS = [
   'name',
@@ -58,11 +60,12 @@ export async function GET(
     }
 
     await dbConnect();
-    const staff = await NonTeacher.findById(id);
+    const viewer = await getViewerAccess();
+    const staff = await NonTeacher.findById(id).lean();
     if (!staff) {
       return NextResponse.json({ error: 'Non-Teacher not found' }, { status: 404 });
     }
-    return NextResponse.json(staff);
+    return NextResponse.json(sanitizeNonTeacherDetail(staff, viewer));
   } catch {
     return NextResponse.json({ error: 'Failed to fetch details' }, { status: 500 });
   }
@@ -98,6 +101,13 @@ export async function PUT(
       : NON_TEACHER_ALLOWED_FIELDS;
 
     const safeUpdate = pickAllowedFields<Record<string, unknown>>(body, allowedFields);
+
+    if (safeUpdate.photoUrl !== undefined && !isValidImageInput(safeUpdate.photoUrl)) {
+      return NextResponse.json({ error: 'Invalid photoUrl format' }, { status: 400 });
+    }
+    if (safeUpdate.photoUrl) {
+      safeUpdate.photoUrl = normalizeImageUrl(safeUpdate.photoUrl) || '';
+    }
 
     const updatedStaff = await NonTeacher.findByIdAndUpdate(
       id,

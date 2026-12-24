@@ -3,6 +3,8 @@ import { isValidObjectId } from 'mongoose';
 import dbConnect from '@/lib/dbConnect';
 import Consultant from '@/model/Consultant';
 import { isOwnerOrAdmin, pickAllowedFields, requireAuth } from '@/lib/security';
+import { getViewerAccess, isRecordOwner, sanitizeConsultantRecord } from '@/lib/privacy';
+import { isValidImageInput, normalizeImageUrl } from '@/lib/imageUtils';
 
 const CONSULTANT_ALLOWED_FIELDS = [
   'name',
@@ -35,8 +37,9 @@ export async function GET(
     }
 
     await dbConnect();
+    const viewer = await getViewerAccess();
 
-    const consultant = await Consultant.findById(id);
+    const consultant = await Consultant.findById(id).lean() as Record<string, unknown> | null;
 
     if (!consultant) {
       return NextResponse.json(
@@ -45,7 +48,18 @@ export async function GET(
       );
     }
 
-    return NextResponse.json(consultant);
+    if (
+      consultant.is_approved === false &&
+      !viewer.isAdmin &&
+      !isRecordOwner(viewer, consultant.email, consultant.owner_user_id)
+    ) {
+      return NextResponse.json(
+        { error: 'Consultant not found' },
+        { status: 404 }
+      );
+    }
+
+    return NextResponse.json(sanitizeConsultantRecord(consultant, viewer));
   } catch (err) {
     console.error('Error fetching consultant:', err);
     return NextResponse.json(
@@ -90,6 +104,11 @@ export async function PUT(
       : CONSULTANT_ALLOWED_FIELDS;
 
     const safeUpdate = pickAllowedFields<Record<string, unknown>>(body, allowedFields);
+
+    if (safeUpdate.logo_url !== undefined && !isValidImageInput(safeUpdate.logo_url)) {
+      return NextResponse.json({ error: 'Invalid logo_url format' }, { status: 400 });
+    }
+    if (safeUpdate.logo_url) safeUpdate.logo_url = normalizeImageUrl(safeUpdate.logo_url) || '';
 
     const updatedConsultant = await Consultant.findByIdAndUpdate(
       id,

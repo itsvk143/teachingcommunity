@@ -8,6 +8,8 @@ import {
   Facebook, Instagram, Twitter, MessageCircle, Link as LinkIcon, Award, Send, X
 } from 'lucide-react';
 
+import { normalizeImageUrl } from '@/lib/imageUtils';
+
 const ensureAbsoluteUrl = (url) => {
   if (!url) return '#';
   if (url.startsWith('/')) return url;
@@ -15,14 +17,7 @@ const ensureAbsoluteUrl = (url) => {
   return `https://${url}`;
 };
 
-const getDirectImageUrl = (url) => {
-  if (!url) return null;
-  if (url.includes('drive.google.com') && url.includes('/d/')) {
-    const id = url.split('/d/')[1].split('/')[0];
-    return `https://drive.google.com/uc?export=view&id=${id}`;
-  }
-  return url;
-};
+const getDirectImageUrl = normalizeImageUrl;
 
 const NonTeacherProfileView = ({ profile, isAdmin = false, canMessage }) => {
   const { data: session } = useSession();
@@ -50,8 +45,8 @@ const NonTeacherProfileView = ({ profile, isAdmin = false, canMessage }) => {
 
   const handleSendMessage = async (e) => {
     e.preventDefault();
-    if (!profile.email) {
-      alert("This profile does not have an associated email address.");
+    if (!profile.email && !profile._id) {
+      alert("This profile cannot receive messages.");
       return;
     }
 
@@ -61,7 +56,9 @@ const NonTeacherProfileView = ({ profile, isAdmin = false, canMessage }) => {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          receiverEmail: profile.email,
+          receiverEmail: profile.email || undefined,
+          receiverId: profile._id,
+          receiverType: 'non-teacher',
           subject: messageForm.subject,
           content: messageForm.content
         })
@@ -82,7 +79,7 @@ const NonTeacherProfileView = ({ profile, isAdmin = false, canMessage }) => {
 
   const social = profile.socialLinks || {};
   const showDob = profile.dobVisibility !== 'hr_only' || isAdmin;
-  const showContact = !profile.contactVisibility || profile.contactVisibility === 'everyone' || (profile.contactVisibility === 'hr_only' && isAdmin);
+  const showContact = profile.canViewContact !== undefined ? profile.canViewContact : (!profile.contactVisibility || profile.contactVisibility === 'everyone' || (profile.contactVisibility === 'hr_only' && isAdmin));
   const validPhotoUrl = getDirectImageUrl(profile.photoUrl);
 
   return (
@@ -136,7 +133,7 @@ const NonTeacherProfileView = ({ profile, isAdmin = false, canMessage }) => {
                 </div>
 
                 <div className="flex flex-wrap justify-center md:justify-start gap-6 text-sm text-gray-500 pt-2 font-medium">
-                  {profile.email && (
+                  {profile.email && showContact && (
                     <div className="flex items-center gap-2 hover:text-gray-900 transition-colors">
                       <Mail className="w-4 h-4 text-gray-400" /> {profile.email}
                     </div>
@@ -164,7 +161,7 @@ const NonTeacherProfileView = ({ profile, isAdmin = false, canMessage }) => {
                     <Send className="w-4 h-4" /> Message / Offer
                   </button>
                 )}
-                {profile.resumeLink && (
+                {profile.resumeLink && showContact && (
                   <a href={profile.resumeLink} target="_blank" rel="noopener noreferrer"
                     className="flex items-center justify-center gap-2 bg-green-600 hover:bg-green-700 text-white px-6 py-2.5 rounded-lg font-semibold transition shadow-sm hover:shadow-md transform hover:-translate-y-0.5">
                     <FileText className="w-4 h-4" /> Download Resume
@@ -293,11 +290,15 @@ const NonTeacherProfileView = ({ profile, isAdmin = false, canMessage }) => {
                     <span className="font-semibold text-gray-900">
                       {(() => {
                         if (!profile.dob) return "-";
+                        if (typeof profile.dob === 'string' && /^\d{2}\/\d{2}\/XXXX$/i.test(profile.dob.trim())) {
+                          return profile.dob.trim();
+                        }
+                        const d = new Date(profile.dob);
+                        if (Number.isNaN(d.getTime())) return "-";
                         if (isAdmin || profile.dobVisibility === 'everyone') {
-                          return new Date(profile.dob).toLocaleDateString('en-GB');
+                          return d.toLocaleDateString('en-GB');
                         }
                         if (profile.dobVisibility === 'mask_year') {
-                          const d = new Date(profile.dob);
                           const day = d.getDate().toString().padStart(2, '0');
                           const month = (d.getMonth() + 1).toString().padStart(2, '0');
                           return `${day}/${month}/XXXX`;

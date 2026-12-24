@@ -1,3 +1,4 @@
+import { isValidObjectId } from 'mongoose';
 import { NextResponse } from 'next/server';
 import dbConnect from '@/lib/dbConnect';
 import Message, { IMessage } from '@/model/Message';
@@ -8,7 +9,10 @@ import School from '@/model/School';
 import Consultant from '@/model/Consultant';
 import ParentProfile from '@/model/ParentProfile';
 import StudentProfile from '@/model/StudentProfile';
+import Teacher from '@/model/Teacher';
+import NonTeacher from '@/model/NonTeacher';
 import { checkUserSuspension } from '@/lib/security';
+import { checkEndpointRateLimit, getClientIp } from '@/lib/privacy';
 
 /* =======================================
    GET: Fetch all messages for the recipient
@@ -56,22 +60,45 @@ export async function GET() {
 ======================================= */
 export async function POST(req: Request) {
     try {
+        const clientIp = getClientIp(req);
+        if (!checkEndpointRateLimit(`messages-post:${clientIp}`, 30, 60_000)) {
+            return NextResponse.json({ error: 'Too many messages sent. Please wait.' }, { status: 429 });
+        }
+
         const session = await getServerSession(authOptions as AuthOptions);
         if (!session?.user) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
 
         const { role, name, id, email } = session.user as { role: string; name: string; id: string; email: string };
+        const normalizedUserEmail = (email || '').trim().toLowerCase();
 
         const allowedSenderRoles = ['coaching', 'school', 'consultant', 'admin', 'hr', 'parent', 'student'];
 
-        const { receiverEmail, subject, content, replyToMessageId } = await req.json();
+        const { receiverEmail: rawReceiverEmail, receiverId, receiverType, subject, content, replyToMessageId } = await req.json();
+
+        await dbConnect();
+
+        let receiverEmail = typeof rawReceiverEmail === 'string' ? rawReceiverEmail.trim().toLowerCase() : '';
+        if (!receiverEmail && receiverId && isValidObjectId(receiverId)) {
+            if (receiverType === 'non-teacher') {
+                const nt = await NonTeacher.findById(receiverId).select('email').lean() as { email?: string } | null;
+                receiverEmail = nt?.email?.trim().toLowerCase() || '';
+            } else {
+                const t = await Teacher.findById(receiverId).select('email').lean() as { email?: string } | null;
+                receiverEmail = t?.email?.trim().toLowerCase() || '';
+            }
+        }
 
         if (!receiverEmail || !subject || !content) {
             return NextResponse.json({ error: 'Missing required fields' }, { status: 400 });
         }
 
-        await dbConnect();
+        if (replyToMessageId !== undefined && replyToMessageId !== null && replyToMessageId !== '') {
+            if (typeof replyToMessageId !== 'string' || !isValidObjectId(replyToMessageId)) {
+                return NextResponse.json({ error: 'Invalid replyToMessageId' }, { status: 400 });
+            }
+        }
 
         const suspension = await checkUserSuspension(id, email);
         if (suspension.suspended) {
@@ -91,8 +118,9 @@ export async function POST(req: Request) {
         // If not fundamentally authorized by role, check if they are replying to a message they received
         if (!isAuthorized && replyToMessageId) {
             const originalMessage = await Message.findById(replyToMessageId).lean() as unknown as IMessage;
+            const origReceiverEmail = (originalMessage?.receiverEmail || '').trim().toLowerCase();
 
-            if (originalMessage && originalMessage.receiverEmail === email) {
+            if (originalMessage && origReceiverEmail && origReceiverEmail === normalizedUserEmail) {
                 // They are the recipient of the original message, so they are allowed to reply
                 isAuthorized = true;
                 actualSenderRole = 'user'; // Standard teacher/user role answering back
@@ -100,13 +128,13 @@ export async function POST(req: Request) {
         }
 
         // If STILL not authorized, check if it's a generic session role but they actually own a specialized profile
-        if (!isAuthorized && email) {
+        if (!isAuthorized && normalizedUserEmail) {
             const [hasCoaching, hasSchool, hasConsultant, hasParent, hasStudent] = await Promise.all([
-                Coaching.exists({ email }),
-                School.exists({ email }),
-                Consultant.exists({ email }),
-                ParentProfile.exists({ email }),
-                StudentProfile.exists({ email })
+                Coaching.exists({ email: normalizedUserEmail }),
+                School.exists({ email: normalizedUserEmail }),
+                Consultant.exists({ email: normalizedUserEmail }),
+                ParentProfile.exists({ userEmail: normalizedUserEmail }),
+                StudentProfile.exists({ userEmail: normalizedUserEmail })
             ]);
 
             if (hasCoaching) actualSenderRole = 'coaching';
@@ -133,7 +161,7 @@ export async function POST(req: Request) {
             senderId: id,
             senderRole: actualSenderRole,
             senderName: name || 'User',
-            senderEmail: email, // Store the sender's email so the receiver can reply
+            senderEmail: normalizedUserEmail, // Store normalized sender email so receiver can reply
             receiverEmail,
             subject,
             content,

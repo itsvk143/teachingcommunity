@@ -1,0 +1,107 @@
+import dbConnect from '@/lib/dbConnect';
+import Teacher from '@/model/Teacher';
+import NonTeacher from '@/model/NonTeacher';
+import Coaching from '@/model/Coaching';
+import School from '@/model/School';
+import Consultant from '@/model/Consultant';
+import Vacancy from '@/model/Vacancy';
+import HomeTuition from '@/model/HomeTuition';
+
+export interface PublicStatsResult {
+  verified: boolean;
+  teachers: number;
+  nonTeachers: number;
+  coachings: number;
+  schools: number;
+  institutes: number;
+  consultants: number;
+  vacancies: number;
+  homeTuitions: number;
+  citiesCovered: number;
+  categoryCounts: {
+    jee: number;
+    neet: number;
+    board: number;
+    foundation: number;
+    upsc: number;
+    gate: number;
+  };
+}
+
+export async function getPublicStats(): Promise<PublicStatsResult> {
+  try {
+    await dbConnect();
+
+    const [
+      teachers,
+      nonTeachers,
+      coachings,
+      schools,
+      consultants,
+      vacancies,
+      homeTuitions,
+      teacherCities,
+      coachingCities,
+      schoolCities,
+      jee,
+      neet,
+      board,
+      foundation,
+      upsc,
+      gate,
+    ] = await Promise.all([
+      Teacher.countDocuments({}),
+      NonTeacher.countDocuments({}),
+      Coaching.countDocuments({ is_approved: { $ne: false } }),
+      School.countDocuments({ is_approved: { $ne: false } }),
+      Consultant.countDocuments({ is_approved: { $ne: false } }),
+      Vacancy.countDocuments({ isApproved: true }),
+      HomeTuition.countDocuments({}),
+      Teacher.distinct('city', { city: { $nin: ['', null] } }),
+      Coaching.distinct('city', { is_approved: { $ne: false }, city: { $nin: ['', null] } }),
+      School.distinct('city', { is_approved: { $ne: false }, city: { $nin: ['', null] } }),
+      Vacancy.countDocuments({ isApproved: true, $or: [{ exam: /JEE/i }, { stream: /JEE/i }, { jobTitle: /JEE/i }] }),
+      Vacancy.countDocuments({ isApproved: true, $or: [{ exam: /NEET/i }, { stream: /NEET/i }, { jobTitle: /NEET/i }] }),
+      Vacancy.countDocuments({ isApproved: true, $or: [{ exam: /CBSE|Board/i }, { stream: /Board/i }, { jobTitle: /CBSE|Board/i }] }),
+      Vacancy.countDocuments({ isApproved: true, $or: [{ exam: /Foundation/i }, { stream: /Foundation/i }, { jobTitle: /Foundation/i }] }),
+      Vacancy.countDocuments({ isApproved: true, $or: [{ exam: /UPSC|Civil/i }, { stream: /UPSC/i }, { jobTitle: /UPSC/i }] }),
+      Vacancy.countDocuments({ isApproved: true, $or: [{ exam: /GATE|Engineering/i }, { stream: /Engineering/i }, { jobTitle: /GATE/i }] }),
+    ]);
+
+    const normalizedCities = new Set<string>();
+    for (const c of [...teacherCities, ...coachingCities, ...schoolCities]) {
+      if (typeof c === 'string' && c.trim()) {
+        normalizedCities.add(c.trim().toLowerCase());
+      }
+    }
+
+    return {
+      verified: true,
+      teachers,
+      nonTeachers,
+      coachings,
+      schools,
+      institutes: coachings + schools,
+      consultants,
+      vacancies,
+      homeTuitions,
+      citiesCovered: normalizedCities.size,
+      categoryCounts: { jee, neet, board, foundation, upsc, gate },
+    };
+  } catch (err) {
+    console.warn('Public stats fallback (database unavailable):', err instanceof Error ? err.message : 'error');
+    return {
+      verified: false,
+      teachers: 0,
+      nonTeachers: 0,
+      coachings: 0,
+      schools: 0,
+      institutes: 0,
+      consultants: 0,
+      vacancies: 0,
+      homeTuitions: 0,
+      citiesCovered: 0,
+      categoryCounts: { jee: 0, neet: 0, board: 0, foundation: 0, upsc: 0, gate: 0 },
+    };
+  }
+}

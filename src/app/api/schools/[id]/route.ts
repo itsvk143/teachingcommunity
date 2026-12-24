@@ -4,6 +4,8 @@ import dbConnect from '@/lib/dbConnect';
 import School from '@/model/School';
 import slugify from 'slugify';
 import { isOwnerOrAdmin, pickAllowedFields, requireAuth } from '@/lib/security';
+import { getViewerAccess, isRecordOwner, sanitizeSchoolRecord } from '@/lib/privacy';
+import { isValidImageInput, normalizeImageUrl } from '@/lib/imageUtils';
 
 const SCHOOL_ALLOWED_FIELDS = [
   'name',
@@ -133,13 +135,22 @@ export async function GET(
     }
 
     await dbConnect();
-    const school = await School.findById(id);
+    const viewer = await getViewerAccess();
+    const school = await School.findById(id).lean() as Record<string, unknown> | null;
 
     if (!school) {
       return NextResponse.json({ error: 'School not found' }, { status: 404 });
     }
 
-    return NextResponse.json(school);
+    if (
+      school.is_approved === false &&
+      !viewer.isAdmin &&
+      !isRecordOwner(viewer, school.email, school.owner_user_id)
+    ) {
+      return NextResponse.json({ error: 'School not found' }, { status: 404 });
+    }
+
+    return NextResponse.json(sanitizeSchoolRecord(school, viewer));
   } catch {
     return NextResponse.json({ error: 'Failed to fetch school' }, { status: 500 });
   }
@@ -181,6 +192,15 @@ export async function PUT(
       : SCHOOL_ALLOWED_FIELDS;
 
     const safeUpdate = pickAllowedFields<Record<string, unknown>>(body, allowedFields);
+
+    if (safeUpdate.logo_url !== undefined && !isValidImageInput(safeUpdate.logo_url)) {
+      return NextResponse.json({ error: 'Invalid logo_url format' }, { status: 400 });
+    }
+    if (safeUpdate.cover_image_url !== undefined && !isValidImageInput(safeUpdate.cover_image_url)) {
+      return NextResponse.json({ error: 'Invalid cover_image_url format' }, { status: 400 });
+    }
+    if (safeUpdate.logo_url) safeUpdate.logo_url = normalizeImageUrl(safeUpdate.logo_url) || '';
+    if (safeUpdate.cover_image_url) safeUpdate.cover_image_url = normalizeImageUrl(safeUpdate.cover_image_url) || '';
 
     if (typeof safeUpdate.name === 'string' && safeUpdate.name && safeUpdate.name !== school.name) {
       safeUpdate.slug = slugify(safeUpdate.name, { lower: true, strict: true }) + '-' + Date.now();

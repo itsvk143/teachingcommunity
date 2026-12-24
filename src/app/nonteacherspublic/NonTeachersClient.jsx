@@ -54,11 +54,11 @@ export default function NonTeachersClient({ initialStaff }) {
   /* ================= MULTI-PARAMETER FILTER ================= */
   useEffect(() => {
     const filtered = staffList.filter((staff) => {
-      // Combined search logic (Name OR Email)
+      // Combined search logic (Name, Job Role, or City)
       const searchLower = filters.search.toLowerCase();
       const nameMatch = staff.name?.toLowerCase().includes(searchLower);
-      const emailMatch = staff.email?.toLowerCase().includes(searchLower);
-      const isSearchMatch = !filters.search || nameMatch || emailMatch;
+      const cityMatch = staff.city?.toLowerCase().includes(searchLower);
+      const isSearchMatch = !filters.search || nameMatch || cityMatch;
 
       const jobMatch = Array.isArray(staff.jobRole)
         ? staff.jobRole.join(', ').toLowerCase().includes(filters.jobRole.toLowerCase())
@@ -157,7 +157,7 @@ export default function NonTeachersClient({ initialStaff }) {
               </div>
               <input
                 name="search"
-                placeholder="Search by name or email..."
+                placeholder="Search by name or city..."
                 value={filters.search}
                 onChange={handleChange}
                 className="pl-10 w-full p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none transition-all placeholder:text-gray-400"
@@ -244,7 +244,7 @@ export default function NonTeachersClient({ initialStaff }) {
                     <thead>
                       <tr className="bg-gray-50/80 border-b border-gray-200">
                         <th className="px-6 py-5 text-xs font-bold text-gray-500 uppercase tracking-wider">Name & ID</th>
-                        <th className="px-6 py-5 text-xs font-bold text-gray-500 uppercase tracking-wider">Mail</th>
+                        <th className="px-6 py-5 text-xs font-bold text-gray-500 uppercase tracking-wider">City</th>
                         <th className="px-6 py-5 text-xs font-bold text-gray-500 uppercase tracking-wider">Job Role</th>
                         <th className="px-6 py-5 text-xs font-bold text-gray-500 uppercase tracking-wider">Experience</th>
                         <th className="px-6 py-5 text-xs font-bold text-gray-500 uppercase tracking-wider">Location</th>
@@ -273,11 +273,11 @@ export default function NonTeachersClient({ initialStaff }) {
                             </div>
                           </td>
 
-                          {/* Contact */}
+                          {/* City */}
                           <td className="px-6 py-4 whitespace-nowrap">
                             <div className="flex items-center gap-2 text-gray-600">
-                              <Mail className="w-4 h-4 text-gray-400" />
-                              <span className="text-sm font-medium">{staff.email}</span>
+                              <MapPin className="w-4 h-4 text-gray-400" />
+                              <span className="text-sm font-medium">{staff.city || staff.state || 'N/A'}</span>
                             </div>
                           </td>
 

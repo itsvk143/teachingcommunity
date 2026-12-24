@@ -3,25 +3,33 @@ import Link from 'next/link';
 import SchoolProfileView from '@/components/SchoolProfileView';
 import dbConnect from '@/lib/dbConnect';
 import School from '@/model/School';
+import { getViewerAccess, isRecordOwner, sanitizeSchoolRecord } from '@/lib/privacy';
 
-async function getSchool(id) {
+export const dynamic = 'force-dynamic';
+
+async function getSchool(id, viewer) {
     await dbConnect();
     try {
-        // 1. Try direct ID lookup if it looks like a valid specific ObjectId
+        let school = null;
         if (/^[0-9a-fA-F]{24}$/.test(id)) {
-            const school = await School.findById(id);
-            if (school) return JSON.parse(JSON.stringify(school));
+            school = await School.findById(id).lean();
+        }
+        if (!school) {
+            school = await School.findOne({
+                $or: [{ slug: id }, { unique_id: id }],
+            }).lean();
+        }
+        if (!school) return null;
+
+        if (
+            school.is_approved === false &&
+            !viewer.isAdmin &&
+            !isRecordOwner(viewer, school.email, school.owner_user_id)
+        ) {
+            return null;
         }
 
-        // 2. Fallback: Try finding by Last-6 characters of _id (displayed in UI)
-        const allSchools = await School.find({}).lean();
-        const school = allSchools.find(s => s._id.toString().slice(-6) === id);
-
-        if (school) {
-            return JSON.parse(JSON.stringify(school));
-        }
-
-        return null;
+        return sanitizeSchoolRecord(school, viewer);
     } catch (error) {
         console.error("Error fetching school:", error);
         return null;
@@ -30,7 +38,8 @@ async function getSchool(id) {
 
 export default async function SchoolProfilePage(props) {
     const params = await props.params;
-    const school = await getSchool(params.id);
+    const viewer = await getViewerAccess();
+    const school = await getSchool(params.id, viewer);
 
     if (!school) {
         return (

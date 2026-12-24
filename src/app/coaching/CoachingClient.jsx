@@ -7,6 +7,7 @@ import { Search, MapPin, Filter, X, BookOpen, GraduationCap } from 'lucide-react
 import ContactReveal from '@/components/ContactReveal';
 import { COACHING_CATEGORIES } from '@/utils/coachingCategories';
 import { STATE_OPTIONS, CITIES_BY_STATE } from '@/utils/indianCities';
+import { normalizeImageUrl } from '@/lib/imageUtils';
 
 // Extract Unique Exams and Courses for Filters
 const ALL_EXAMS = Array.from(new Set(
@@ -233,7 +234,7 @@ export default function CoachingClient({ initialCoachings }) {
                     const name = coaching.name || coaching.instituteName;
                     const owner = coaching.contact_person_name || coaching.ownerName || "Access Restricted";
                     const location = coaching.city ? `${coaching.city}, ${coaching.state}` : (coaching.location || 'Location N/A');
-                    const logo = coaching.logo_url || coaching.logoUrl;
+                    const logo = normalizeImageUrl(coaching.logo_url || coaching.logoUrl);
                     const phone = coaching.phone_primary || coaching.phone;
                     const description = coaching.description_short || coaching.description;
                     const website = coaching.website_url || coaching.website;
@@ -255,7 +256,15 @@ export default function CoachingClient({ initialCoachings }) {
                         <div className="flex items-start gap-4 mb-4">
                           <div className="w-14 h-14 rounded-xl bg-gray-50 border border-gray-100 flex items-center justify-center overflow-hidden shrink-0">
                             {logo ? (
-                              <img src={logo} alt="Logo" className="w-full h-full object-contain p-1" />
+                              <img
+                                src={logo}
+                                alt={`${name || 'Institute'} Logo`}
+                                className="w-full h-full object-contain p-1"
+                                onError={(e) => {
+                                  e.currentTarget.onerror = null;
+                                  e.currentTarget.src = '/logo.png';
+                                }}
+                              />
                             ) : (
                               <span className="text-2xl">🏛️</span>
                             )}

@@ -9,6 +9,12 @@ import {
   requireAuth,
   upgradeUserRoleSafely,
 } from '@/lib/security';
+import {
+  getViewerAccess,
+  sanitizeNonTeacherDetail,
+  sanitizeNonTeacherListItem,
+} from '@/lib/privacy';
+import { isValidImageInput, normalizeImageUrl } from '@/lib/imageUtils';
 
 const NON_TEACHER_CREATE_ALLOWED_FIELDS = [
   'name',
@@ -57,22 +63,32 @@ const NON_TEACHER_CREATE_ALLOWED_FIELDS = [
 export async function GET(req: Request) {
   try {
     await dbConnect();
+    const viewer = await getViewerAccess();
     const { searchParams } = new URL(req.url);
     const email = searchParams.get('email');
 
-    const query = email
-      ? { email: { $regex: new RegExp(`^${escapeRegex(email, 254)}$`, 'i') } }
-      : {};
+    let query: Record<string, unknown> = {};
+    if (email) {
+      const normalizedEmail = email.trim().toLowerCase();
+      if (!viewer.isAdmin && (!viewer.emailNormalized || viewer.emailNormalized !== normalizedEmail)) {
+        return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+      }
+      query = { email: { $regex: new RegExp(`^${escapeRegex(normalizedEmail, 254)}$`, 'i') } };
+    }
 
     const { page, limit, skip } = parsePagination(searchParams);
 
     const [staff, total] = await Promise.all([
-      NonTeacher.find(query).sort({ createdAt: -1 }).skip(skip).limit(limit),
+      NonTeacher.find(query).sort({ createdAt: -1 }).skip(skip).limit(limit).lean(),
       NonTeacher.countDocuments(query),
     ]);
 
+    const safeStaff = email
+      ? staff.map((s) => sanitizeNonTeacherDetail(s, viewer))
+      : staff.map((s) => sanitizeNonTeacherListItem(s, viewer));
+
     return NextResponse.json({
-      staff,
+      staff: safeStaff,
       pagination: {
         total,
         page,
@@ -100,6 +116,13 @@ export async function POST(req: Request) {
       body,
       NON_TEACHER_CREATE_ALLOWED_FIELDS
     );
+
+    if (safeData.photoUrl !== undefined && !isValidImageInput(safeData.photoUrl)) {
+      return NextResponse.json({ error: 'Invalid photoUrl format' }, { status: 400 });
+    }
+    if (safeData.photoUrl) {
+      safeData.photoUrl = normalizeImageUrl(safeData.photoUrl) || '';
+    }
 
     const rawName = typeof safeData.name === 'string' ? safeData.name.trim() : '';
     if (!rawName) {

@@ -9,6 +9,8 @@ import {
   requireAuth,
   upgradeUserRoleSafely,
 } from '@/lib/security';
+import { getViewerAccess, sanitizeSchoolRecord } from '@/lib/privacy';
+import { isValidImageInput, normalizeImageUrl } from '@/lib/imageUtils';
 
 const SCHOOL_CREATE_ALLOWED_FIELDS = [
   'name',
@@ -127,6 +129,7 @@ const SCHOOL_CREATE_ALLOWED_FIELDS = [
 export async function GET(req: Request) {
   try {
     await dbConnect();
+    const viewer = await getViewerAccess();
     const { searchParams } = new URL(req.url);
     const email = searchParams.get('email');
     const city = searchParams.get('city');
@@ -134,7 +137,13 @@ export async function GET(req: Request) {
     const query: Record<string, unknown> = {};
 
     if (email) {
-      query.email = { $regex: new RegExp(`^${escapeRegex(email, 254)}$`, 'i') };
+      const normalizedEmail = email.trim().toLowerCase();
+      if (!viewer.isAdmin && (!viewer.emailNormalized || viewer.emailNormalized !== normalizedEmail)) {
+        return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+      }
+      query.email = { $regex: new RegExp(`^${escapeRegex(normalizedEmail, 254)}$`, 'i') };
+    } else if (!viewer.isAdmin) {
+      query.is_approved = { $ne: false };
     }
 
     if (city) {
@@ -144,12 +153,12 @@ export async function GET(req: Request) {
     const { page, limit, skip } = parsePagination(searchParams);
 
     const [schools, total] = await Promise.all([
-      School.find(query).sort({ createdAt: -1 }).skip(skip).limit(limit),
+      School.find(query).sort({ createdAt: -1 }).skip(skip).limit(limit).lean(),
       School.countDocuments(query),
     ]);
 
     return NextResponse.json({
-      schools,
+      schools: schools.map((s) => sanitizeSchoolRecord(s, viewer)),
       pagination: {
         total,
         page,
@@ -180,6 +189,15 @@ export async function POST(req: Request) {
       body,
       SCHOOL_CREATE_ALLOWED_FIELDS
     );
+
+    if (safeData.logo_url !== undefined && !isValidImageInput(safeData.logo_url)) {
+      return NextResponse.json({ error: 'Invalid logo_url format' }, { status: 400 });
+    }
+    if (safeData.cover_image_url !== undefined && !isValidImageInput(safeData.cover_image_url)) {
+      return NextResponse.json({ error: 'Invalid cover_image_url format' }, { status: 400 });
+    }
+    if (safeData.logo_url) safeData.logo_url = normalizeImageUrl(safeData.logo_url) || '';
+    if (safeData.cover_image_url) safeData.cover_image_url = normalizeImageUrl(safeData.cover_image_url) || '';
 
     safeData.slug =
       slugify(String(safeData.name), { lower: true, strict: true }) + '-' + Date.now();

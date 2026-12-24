@@ -1,7 +1,13 @@
 import { NextResponse } from 'next/server';
 import dbConnect from '@/lib/dbConnect';
 import HomeTuition from '@/model/HomeTuition';
-import { pickAllowedFields, requireAuth } from '@/lib/security';
+import { parsePagination, pickAllowedFields, requireAuth } from '@/lib/security';
+import {
+  checkEndpointRateLimit,
+  getClientIp,
+  getViewerAccess,
+  sanitizeHomeTuitionRecord,
+} from '@/lib/privacy';
 
 const HOMETUITION_CREATE_FIELDS = [
   'name',
@@ -19,24 +25,46 @@ const HOMETUITION_CREATE_FIELDS = [
   'studentGender',
   'tuitionType',
   'tutorGenderPreference',
+  'allowDirectContact',
+  'contactPreference',
 ] as const;
 
 export async function GET(req: Request) {
   try {
+    const clientIp = getClientIp(req);
+    if (!checkEndpointRateLimit(`hometuition-get:${clientIp}`, 60, 60_000)) {
+      return NextResponse.json(
+        { error: 'Too many requests. Please try again shortly.' },
+        { status: 429 }
+      );
+    }
+
     await dbConnect();
+    const viewer = await getViewerAccess();
     const { searchParams } = new URL(req.url);
     const email = searchParams.get('email');
     const role = searchParams.get('role');
 
     const query: Record<string, string> = {};
-    if (email) query.userEmail = email;
+    if (email) {
+      const normalizedEmail = email.trim().toLowerCase();
+      if (!viewer.isAdmin && (!viewer.emailNormalized || viewer.emailNormalized !== normalizedEmail)) {
+        return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+      }
+      query.userEmail = normalizedEmail;
+    }
     if (role) query.role = role;
 
-    const posts = await HomeTuition.find(query).sort({ createdAt: -1 });
+    const { limit, skip } = parsePagination(searchParams, 50);
+    const posts = await HomeTuition.find(query)
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limit)
+      .lean();
 
-    return NextResponse.json(posts);
-  } catch (error) {
-    return NextResponse.json({ error: (error as Error).message }, { status: 500 });
+    return NextResponse.json(posts.map((p) => sanitizeHomeTuitionRecord(p, viewer)));
+  } catch {
+    return NextResponse.json({ error: 'Failed to fetch posts' }, { status: 500 });
   }
 }
 

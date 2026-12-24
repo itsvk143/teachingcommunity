@@ -51,8 +51,9 @@ const CAROUSEL_ITEMS = [
     }
 ];
 
-export default function HeroSection() {
+export default function HeroSection({ stats }: { stats?: { verified?: boolean; teachers?: number; institutes?: number } }) {
     const [currentSlide, setCurrentSlide] = useState(0);
+    const hasTeacherStats = stats?.verified && typeof stats.teachers === "number" && stats.teachers > 0;
 
     useEffect(() => {
         const timer = setInterval(() => {
@@ -117,7 +118,9 @@ export default function HeroSection() {
                         </motion.h1>
 
                         <motion.p variants={fadeInUp} className="text-lg text-gray-600 mb-8 leading-relaxed max-w-lg">
-                            Connecting 5000+ ambitious educators and staff with the best schools and coaching institutes across the nation.
+                            {hasTeacherStats
+                                ? `Connecting ${stats.teachers} registered educators with ${stats.institutes || 0} schools and coaching institutes across India.`
+                                : "Connecting educators, non-teaching staff, schools, and coaching institutes across India."}
                         </motion.p>
 
                         {/* About Our Mission Banner */}

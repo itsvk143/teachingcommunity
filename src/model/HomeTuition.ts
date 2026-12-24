@@ -73,6 +73,15 @@ const HomeTuitionSchema = new mongoose.Schema(
       enum: ['Male', 'Female', 'Flexible'],
       default: 'Flexible',
     },
+    allowDirectContact: {
+      type: Boolean,
+      default: false,
+    },
+    contactPreference: {
+      type: String,
+      enum: ['in_app', 'phone', 'both'],
+      default: 'in_app',
+    },
   },
   {
     timestamps: true,

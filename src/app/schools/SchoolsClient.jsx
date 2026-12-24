@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { Search, MapPin, School, Filter, X, BookOpen, GraduationCap } from 'lucide-react';
 import { STATE_OPTIONS, CITIES_BY_STATE } from '@/utils/indianCities';
+import { normalizeImageUrl } from '@/lib/imageUtils';
 
 // Constants locally defined or could be imported if centralized
 const BOARD_OPTIONS = ["CBSE", "ICSE", "State Board", "IB", "IGCSE", "Cambridge"];
@@ -230,8 +231,16 @@ export default function SchoolsClient({ initialSchools }) {
 
                   <div className="flex items-start justify-between mb-4 mt-2">
                     <div className="w-16 h-16 rounded-xl bg-gradient-to-br from-red-50 to-orange-50 flex items-center justify-center text-red-600 text-2xl font-bold border border-red-100 shadow-sm overflow-hidden p-1">
-                      {school.logo_url ? (
-                        <img src={school.logo_url} alt={school.name} className="w-full h-full object-contain rounded-lg" />
+                      {normalizeImageUrl(school.logo_url) ? (
+                        <img
+                          src={normalizeImageUrl(school.logo_url)}
+                          alt={school.name}
+                          className="w-full h-full object-contain rounded-lg"
+                          onError={(e) => {
+                            e.currentTarget.onerror = null;
+                            e.currentTarget.src = '/logo.png';
+                          }}
+                        />
                       ) : (
                         <School className="w-8 h-8 opacity-80" />
                       )}

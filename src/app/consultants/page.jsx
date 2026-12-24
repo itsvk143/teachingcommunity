@@ -6,6 +6,7 @@ import { useSession } from 'next-auth/react';
 import { Search, MapPin, Filter, X, Building, Briefcase } from 'lucide-react';
 import ContactReveal from '@/components/ContactReveal';
 import { STATE_OPTIONS, CITIES_BY_STATE } from '@/utils/indianCities';
+import { normalizeImageUrl } from '@/lib/imageUtils';
 
 export default function ConsultantDirectory() {
     const { data: session } = useSession();
@@ -187,7 +188,7 @@ export default function ConsultantDirectory() {
                                 {filtered.length > 0 ? (
                                     paginatedConsultants.map((consultant) => {
                                         const location = consultant.city ? `${consultant.city}, ${consultant.state}` : 'Location N/A';
-                                        const logo = consultant.logo_url;
+                                        const logo = normalizeImageUrl(consultant.logo_url);
                                         const phone = consultant.phone;
                                         const description = consultant.description;
                                         const isOwner = userEmail && consultant.email && (userEmail === consultant.email);
@@ -201,7 +202,15 @@ export default function ConsultantDirectory() {
                                                 <div className="flex items-start gap-4 mb-4">
                                                     <div className="w-14 h-14 rounded-xl bg-gray-50 border border-gray-100 flex items-center justify-center overflow-hidden shrink-0">
                                                         {logo ? (
-                                                            <img src={logo} alt="Logo" className="w-full h-full object-contain p-1" />
+                                                            <img
+                                                                src={logo}
+                                                                alt={consultant.brand_name || 'Consultant Logo'}
+                                                                className="w-full h-full object-contain p-1"
+                                                                onError={(e) => {
+                                                                    e.currentTarget.onerror = null;
+                                                                    e.currentTarget.src = '/logo.png';
+                                                                }}
+                                                            />
                                                         ) : (
                                                             <Briefcase className="w-6 h-6 text-gray-400" />
                                                         )}

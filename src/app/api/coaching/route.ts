@@ -9,6 +9,8 @@ import {
   requireAuth,
   upgradeUserRoleSafely,
 } from '@/lib/security';
+import { getViewerAccess, sanitizeCoachingRecord } from '@/lib/privacy';
+import { isValidImageInput, normalizeImageUrl } from '@/lib/imageUtils';
 
 const COACHING_CREATE_ALLOWED_FIELDS = [
   'name',
@@ -88,23 +90,37 @@ const COACHING_CREATE_ALLOWED_FIELDS = [
 export async function GET(req: Request) {
   try {
     await dbConnect();
+    const viewer = await getViewerAccess();
     const { searchParams } = new URL(req.url);
     const ownerId = searchParams.get('ownerId');
     const email = searchParams.get('email');
 
     const criteria: Record<string, unknown>[] = [];
     if (email) {
+      const normalizedEmail = email.trim().toLowerCase();
+      if (!viewer.isAdmin && (!viewer.emailNormalized || viewer.emailNormalized !== normalizedEmail)) {
+        return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+      }
       criteria.push({
-        email: { $regex: new RegExp(`^${escapeRegex(email, 254)}$`, 'i') },
+        email: { $regex: new RegExp(`^${escapeRegex(normalizedEmail, 254)}$`, 'i') },
       });
     }
     if (ownerId && isValidObjectId(ownerId)) {
+      if (!viewer.isAdmin && (!viewer.user?.id || String(viewer.user.id) !== String(ownerId))) {
+        return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+      }
       criteria.push({ owner_user_id: ownerId });
     }
 
-    const query = criteria.length > 0 ? { $or: criteria } : {};
-    const coachings = await Coaching.find(query).sort({ createdAt: -1 });
-    return NextResponse.json(coachings);
+    const query: Record<string, unknown> =
+      criteria.length > 0
+        ? { $or: criteria }
+        : viewer.isAdmin
+          ? {}
+          : { is_approved: { $ne: false } };
+
+    const coachings = await Coaching.find(query).sort({ createdAt: -1 }).lean();
+    return NextResponse.json(coachings.map((c) => sanitizeCoachingRecord(c, viewer)));
   } catch {
     return NextResponse.json({ error: 'Failed to fetch coachings' }, { status: 500 });
   }
@@ -129,6 +145,15 @@ export async function POST(req: Request) {
       body,
       COACHING_CREATE_ALLOWED_FIELDS
     );
+
+    if (safeData.logo_url !== undefined && !isValidImageInput(safeData.logo_url)) {
+      return NextResponse.json({ error: 'Invalid logo_url format' }, { status: 400 });
+    }
+    if (safeData.cover_image_url !== undefined && !isValidImageInput(safeData.cover_image_url)) {
+      return NextResponse.json({ error: 'Invalid cover_image_url format' }, { status: 400 });
+    }
+    if (safeData.logo_url) safeData.logo_url = normalizeImageUrl(safeData.logo_url) || '';
+    if (safeData.cover_image_url) safeData.cover_image_url = normalizeImageUrl(safeData.cover_image_url) || '';
 
     if (!safeData.phone_primary && typeof body.phone === 'string') {
       safeData.phone_primary = body.phone;

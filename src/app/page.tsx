@@ -8,15 +8,20 @@ import BentoFeatures from "@/components/home/BentoFeatures";
 import CategoriesSection from "@/components/home/CategoriesSection";
 import TestimonialsSection from "@/components/home/TestimonialSection";
 import HomeCtaButton from "@/components/home/HomeCtaButton";
+import { getPublicStats } from "@/lib/publicStats";
 
-export default function Home() {
+export const dynamic = "force-dynamic";
+
+export default async function Home() {
+  const stats = await getPublicStats();
+
   return (
     <div className="min-h-screen bg-white font-sans text-gray-900 overflow-x-hidden">
       <main>
-        <HeroSection />
-        <StatsSection />
+        <HeroSection stats={stats} />
+        <StatsSection stats={stats} />
         <BentoFeatures />
-        <CategoriesSection />
+        <CategoriesSection stats={stats} />
         <TestimonialsSection />
 
         {/* ================= CALL TO ACTION ================= */}

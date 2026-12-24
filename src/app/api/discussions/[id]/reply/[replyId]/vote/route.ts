@@ -2,9 +2,10 @@ import { NextResponse } from 'next/server';
 import { isValidObjectId } from 'mongoose';
 import dbConnect from '@/lib/dbConnect';
 import Discussion from '@/model/Discussion';
-import User from '@/model/User';
 import { getServerSession, type AuthOptions } from 'next-auth';
 import { authOptions } from '@/lib/auth';
+import { checkUserSuspension } from '@/lib/security';
+import { canRoleAccessDiscussionCategory } from '@/lib/discussionCategories';
 
 export async function POST(
     req: Request,
@@ -17,6 +18,14 @@ export async function POST(
             return NextResponse.json(
                 { error: 'Unauthorized: Please log in to vote.' },
                 { status: 401 }
+            );
+        }
+
+        const { id: userId, role, email } = session.user as { id: string; role?: string; email?: string };
+        if (!role || role === 'user') {
+            return NextResponse.json(
+                { error: 'Unauthorized: Complete profile registration to vote.' },
+                { status: 403 }
             );
         }
 
@@ -33,22 +42,12 @@ export async function POST(
             return NextResponse.json({ error: 'Invalid action' }, { status: 400 });
         }
 
-        const { id: userId } = session.user as { id: string };
-
-        // Check for suspension
-        const dbUser = await User.findById(userId).lean() as Record<string, unknown>;
-        if (dbUser?.isSuspended) {
-            if (!dbUser.suspensionEndDate) {
-                return NextResponse.json(
-                    { error: 'Your account has been permanently suspended from participating in discussions.' },
-                    { status: 403 }
-                );
-            } else if (new Date() < new Date(dbUser.suspensionEndDate as string | number | Date)) {
-                return NextResponse.json(
-                    { error: `Your account is suspended from discussions until ${new Date(dbUser.suspensionEndDate as string | number | Date).toLocaleDateString()}.` },
-                    { status: 403 }
-                );
-            }
+        const suspension = await checkUserSuspension(userId, email);
+        if (suspension.suspended) {
+            return NextResponse.json(
+                { error: suspension.message || 'Your account is suspended from participating in discussions.' },
+                { status: 403 }
+            );
         }
 
         // Fetch the discussion first to find the specific reply
@@ -56,6 +55,10 @@ export async function POST(
 
         if (!discussion) {
             return NextResponse.json({ error: 'Discussion not found' }, { status: 404 });
+        }
+
+        if (!canRoleAccessDiscussionCategory(role, discussion.category)) {
+            return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
         }
 
         // Find the reply inside the replies array

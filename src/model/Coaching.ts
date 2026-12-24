@@ -259,6 +259,7 @@ const CoachingSchema = new mongoose.Schema(
     ],
     // Platform own reviews
     platform_rating: { type: Number, default: 0 },
+    platform_reviews_count: { type: Number, default: 0 },
     platform_reviews: [
       {
         userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },

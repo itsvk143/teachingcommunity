@@ -1,4 +1,5 @@
 import mongoose, { Document, Schema, Model, Types } from "mongoose";
+import { DISCUSSION_CATEGORIES } from "@/lib/discussionCategories";
 
 export interface IReply extends Document {
     _id: Types.ObjectId;
@@ -47,7 +48,7 @@ const DiscussionSchema: Schema<IDiscussion> = new Schema(
         category: {
             type: String,
             required: true,
-            enum: ["General", "Teacher", "Non-Teacher", "Coaching", "School", "Home Tuition", "Other"],
+            enum: DISCUSSION_CATEGORIES,
             default: "General",
         },
         authorId: { type: String, required: true },

@@ -28,13 +28,23 @@ import {
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { Edit } from 'lucide-react';
+import { getViewerAccess, isRecordOwner, sanitizeCoachingRecord } from '@/lib/privacy';
 
-async function getCoaching(id) {
+export const dynamic = 'force-dynamic';
+
+async function getCoaching(id, viewer) {
   try {
     await dbConnect();
     const coaching = await Coaching.findById(id).lean();
     if (!coaching) return null;
-    return JSON.parse(JSON.stringify(coaching));
+    if (
+      coaching.is_approved === false &&
+      !viewer.isAdmin &&
+      !isRecordOwner(viewer, coaching.email, coaching.owner_user_id)
+    ) {
+      return null;
+    }
+    return sanitizeCoachingRecord(coaching, viewer);
   } catch (error) {
     console.error("Error fetching coaching:", error);
     return null;
@@ -43,8 +53,9 @@ async function getCoaching(id) {
 
 export default async function CoachingDetailPage(props) {
   const params = await props.params;
-  const coaching = await getCoaching(params.id);
   const session = await getServerSession(authOptions);
+  const viewer = await getViewerAccess();
+  const coaching = await getCoaching(params.id, viewer);
 
   if (!coaching) {
     return (
@@ -59,13 +70,10 @@ export default async function CoachingDetailPage(props) {
   }
 
   // Check ownership/admin
-  const isOwner = (session?.user?.email && session.user.email === coaching.email) || (session?.user?.id && session.user.id === coaching.owner_user_id);
+  const isOwner = (session?.user?.email && coaching.email && session.user.email.toLowerCase() === String(coaching.email).toLowerCase()) || (session?.user?.id && session.user.id === coaching.owner_user_id);
   const isAdmin = session?.user?.role === 'admin';
-  const isHR = session?.user?.role === 'hr';
-  const isCoachingOwner = session?.user?.role === 'coaching';
-  const isSchoolOwner = session?.user?.role === 'school';
   const canEdit = isOwner || isAdmin;
-  const canViewContact = isAdmin || isOwner || isHR || isCoachingOwner || isSchoolOwner;
+  const canViewContact = Boolean(coaching.canViewContact);
 
   // Fallbacks for backward compatibility
   const name = coaching.name || coaching.instituteName;
@@ -94,7 +102,7 @@ export default async function CoachingDetailPage(props) {
             <span className="font-medium">WhatsApp</span>
           </a>
         )}
-        {coaching.email && (
+        {coaching.email && canViewContact && (
           <a href={`mailto:${coaching.email}`} className="flex items-center gap-3 text-gray-700 hover:text-blue-600 p-3 rounded-lg bg-gray-50 hover:bg-blue-50 transition">
             <Mail className="w-5 h-5 text-gray-400" />
             <span className="font-medium truncate">{coaching.email}</span>

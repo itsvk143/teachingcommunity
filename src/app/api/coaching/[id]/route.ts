@@ -4,6 +4,8 @@ import dbConnect from '@/lib/dbConnect';
 import Coaching from '@/model/Coaching';
 import slugify from 'slugify';
 import { isOwnerOrAdmin, pickAllowedFields, requireAuth } from '@/lib/security';
+import { getViewerAccess, isRecordOwner, sanitizeCoachingRecord } from '@/lib/privacy';
+import { isValidImageInput, normalizeImageUrl } from '@/lib/imageUtils';
 
 const COACHING_ALLOWED_FIELDS = [
   'name',
@@ -99,13 +101,22 @@ export async function GET(
     }
 
     await dbConnect();
-    const coaching = await Coaching.findById(id);
+    const viewer = await getViewerAccess();
+    const coaching = await Coaching.findById(id).lean() as Record<string, unknown> | null;
 
     if (!coaching) {
       return NextResponse.json({ error: 'Coaching not found' }, { status: 404 });
     }
 
-    return NextResponse.json(coaching);
+    if (
+      coaching.is_approved === false &&
+      !viewer.isAdmin &&
+      !isRecordOwner(viewer, coaching.email, coaching.owner_user_id)
+    ) {
+      return NextResponse.json({ error: 'Coaching not found' }, { status: 404 });
+    }
+
+    return NextResponse.json(sanitizeCoachingRecord(coaching, viewer));
   } catch {
     return NextResponse.json({ error: 'Failed to fetch coaching' }, { status: 500 });
   }
@@ -147,6 +158,15 @@ export async function PUT(
       : COACHING_ALLOWED_FIELDS;
 
     const safeUpdate = pickAllowedFields<Record<string, unknown>>(body, allowedFields);
+
+    if (safeUpdate.logo_url !== undefined && !isValidImageInput(safeUpdate.logo_url)) {
+      return NextResponse.json({ error: 'Invalid logo_url format' }, { status: 400 });
+    }
+    if (safeUpdate.cover_image_url !== undefined && !isValidImageInput(safeUpdate.cover_image_url)) {
+      return NextResponse.json({ error: 'Invalid cover_image_url format' }, { status: 400 });
+    }
+    if (safeUpdate.logo_url) safeUpdate.logo_url = normalizeImageUrl(safeUpdate.logo_url) || '';
+    if (safeUpdate.cover_image_url) safeUpdate.cover_image_url = normalizeImageUrl(safeUpdate.cover_image_url) || '';
 
     if (typeof safeUpdate.name === 'string' && safeUpdate.name && safeUpdate.name !== coaching.name) {
       safeUpdate.slug = slugify(safeUpdate.name, { lower: true, strict: true });

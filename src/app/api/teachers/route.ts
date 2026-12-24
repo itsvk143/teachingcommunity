@@ -8,6 +8,12 @@ import {
   requireAuth,
   upgradeUserRoleSafely,
 } from '@/lib/security';
+import {
+  getViewerAccess,
+  sanitizeTeacherDetail,
+  sanitizeTeacherListItem,
+} from '@/lib/privacy';
+import { isValidImageInput, normalizeImageUrl } from '@/lib/imageUtils';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -56,12 +62,18 @@ const TEACHER_CREATE_ALLOWED_FIELDS = [
 export async function GET(req: Request) {
   try {
     await dbConnect();
+    const viewer = await getViewerAccess();
     const { searchParams } = new URL(req.url);
     const email = searchParams.get('email');
 
-    const filter = email
-      ? { email: { $regex: new RegExp(`^${escapeRegex(email, 254)}$`, 'i') } }
-      : {};
+    let filter: Record<string, unknown> = {};
+    if (email) {
+      const normalizedEmail = email.trim().toLowerCase();
+      if (!viewer.isAdmin && (!viewer.emailNormalized || viewer.emailNormalized !== normalizedEmail)) {
+        return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+      }
+      filter = { email: { $regex: new RegExp(`^${escapeRegex(normalizedEmail, 254)}$`, 'i') } };
+    }
 
     const { page, limit, skip } = parsePagination(searchParams);
 
@@ -74,8 +86,12 @@ export async function GET(req: Request) {
       Teacher.countDocuments(filter),
     ]);
 
+    const safeTeachers = email
+      ? teachers.map((t) => sanitizeTeacherDetail(t, viewer))
+      : teachers.map((t) => sanitizeTeacherListItem(t, viewer));
+
     return NextResponse.json({
-      teachers,
+      teachers: safeTeachers,
       pagination: {
         total,
         page,
@@ -103,6 +119,13 @@ export async function POST(req: Request) {
       body,
       TEACHER_CREATE_ALLOWED_FIELDS
     );
+
+    if (safeData.photoUrl !== undefined && !isValidImageInput(safeData.photoUrl)) {
+      return NextResponse.json({ error: 'Invalid photoUrl format' }, { status: 400 });
+    }
+    if (safeData.photoUrl) {
+      safeData.photoUrl = normalizeImageUrl(safeData.photoUrl) || '';
+    }
 
     const rawEmail =
       user.role === 'admin' && typeof safeData.email === 'string' && safeData.email.trim()

@@ -8,6 +8,7 @@ import {
   requireAuth,
   upgradeUserRoleSafely,
 } from '@/lib/security';
+import { checkEndpointRateLimit, getClientIp } from '@/lib/privacy';
 
 const STUDENT_CREATE_FIELDS = [
   'name',
@@ -36,6 +37,10 @@ const STUDENT_CREATE_FIELDS = [
 
 export async function GET(req: Request) {
   try {
+    const clientIp = getClientIp(req);
+    if (!checkEndpointRateLimit(`students-get:${clientIp}`, 60, 60_000)) {
+      return NextResponse.json({ error: 'Too many requests' }, { status: 429 });
+    }
     const { user, error } = await requireAuth();
     if (error) return error;
 

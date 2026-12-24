@@ -11,16 +11,31 @@ export default function Contact() {
     message: ''
   });
   const [submitted, setSubmitted] = useState(false);
+  const [feedback, setFeedback] = useState(null);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    // Simulate form submission
     setSubmitted(true);
-    setTimeout(() => {
-      setSubmitted(false);
+    setFeedback(null);
+
+    try {
+      const res = await fetch('/api/contact', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(formData),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setFeedback({ type: 'error', text: data.error || 'Failed to send message. Please try again.' });
+        return;
+      }
+      setFeedback({ type: 'success', text: data.message || 'Your message has been submitted.' });
       setFormData({ name: '', email: '', subject: '', message: '' });
-      alert("Message sent successfully!");
-    }, 1500);
+    } catch {
+      setFeedback({ type: 'error', text: 'Network error. Please try again or email us directly.' });
+    } finally {
+      setSubmitted(false);
+    }
   };
 
   const handleChange = (e) => {
@@ -45,16 +60,16 @@ export default function Contact() {
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-8 mt-12 border-t border-gray-100 pt-8">
             <div className="p-4">
-              <h3 className="text-4xl font-bold text-blue-600 mb-2">500+</h3>
-              <p className="text-gray-600 font-medium">Institutes Listed</p>
+              <h3 className="text-xl font-bold text-blue-600 mb-2">Schools &amp; Coaching</h3>
+              <p className="text-gray-600 font-medium text-sm">Institutes Connecting with Educators</p>
             </div>
             <div className="p-4">
-              <h3 className="text-4xl font-bold text-blue-600 mb-2">10k+</h3>
-              <p className="text-gray-600 font-medium">Students Helped</p>
+              <h3 className="text-xl font-bold text-blue-600 mb-2">Parents &amp; Students</h3>
+              <p className="text-gray-600 font-medium text-sm">Dedicated Home Tuition &amp; Profiles</p>
             </div>
             <div className="p-4">
-              <h3 className="text-4xl font-bold text-blue-600 mb-2">24/7</h3>
-              <p className="text-gray-600 font-medium">Support Available</p>
+              <h3 className="text-xl font-bold text-blue-600 mb-2">Direct Support</h3>
+              <p className="text-gray-600 font-medium text-sm">Verified Inquiry Handling</p>
             </div>
           </div>
         </div>
@@ -184,10 +199,23 @@ export default function Contact() {
                   ></textarea>
                 </div>
 
+                {feedback && (
+                  <div
+                    role="status"
+                    className={`p-3 rounded-lg text-sm font-medium ${
+                      feedback.type === 'success'
+                        ? 'bg-green-50 text-green-800 border border-green-200'
+                        : 'bg-red-50 text-red-700 border border-red-200'
+                    }`}
+                  >
+                    {feedback.text}
+                  </div>
+                )}
+
                 <button
                   type="submit"
                   disabled={submitted}
-                  className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-4 rounded-lg shadow-lg hover:shadow-xl transition transform hover:-translate-y-0.5 flex items-center justify-center gap-2"
+                  className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-4 rounded-lg shadow-lg hover:shadow-xl transition transform hover:-translate-y-0.5 flex items-center justify-center gap-2 disabled:opacity-60"
                 >
                   {submitted ? 'Sending...' : <>Send Message <Send className="w-5 h-5" /></>}
                 </button>

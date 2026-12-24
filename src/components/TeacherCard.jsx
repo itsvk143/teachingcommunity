@@ -1,21 +1,10 @@
 "use client";
 
 import Link from 'next/link';
-
-const getDirectImageUrl = (url) => {
-  if (!url) return null;
-  if (url.includes('drive.google.com') && url.includes('/d/')) {
-    const id = url.split('/d/')[1].split('/')[0];
-    return `https://drive.google.com/uc?export=view&id=${id}`;
-  }
-  return url;
-};
+import { normalizeImageUrl } from '@/lib/imageUtils';
 
 export default function TeacherCard({ teacher }) {
-  // 🔍 This will show the full teacher data in the browser console
-  console.log(teacher);
-
-  const validPhotoUrl = getDirectImageUrl(teacher?.photoUrl);
+  const validPhotoUrl = normalizeImageUrl(teacher?.photoUrl);
 
   return (
     <div className="flex border p-4 rounded-lg bg-zinc-900 text-white shadow-md">

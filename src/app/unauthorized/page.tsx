@@ -1,7 +1,7 @@
 import Link from 'next/link';
 
 export const metadata = {
-  title: 'Unauthorized | Teaching Community',
+  title: 'Unauthorized',
 };
 
 export default function UnauthorizedPage() {

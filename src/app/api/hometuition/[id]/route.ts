@@ -3,6 +3,7 @@ import { isValidObjectId } from 'mongoose';
 import dbConnect from '@/lib/dbConnect';
 import HomeTuition from '@/model/HomeTuition';
 import { isOwnerOrAdmin, pickAllowedFields, requireAuth } from '@/lib/security';
+import { getViewerAccess, sanitizeHomeTuitionRecord } from '@/lib/privacy';
 
 const HOMETUITION_ALLOWED_FIELDS = [
   'name',
@@ -20,6 +21,8 @@ const HOMETUITION_ALLOWED_FIELDS = [
   'studentGender',
   'tuitionType',
   'tutorGenderPreference',
+  'allowDirectContact',
+  'contactPreference',
 ] as const;
 
 export async function GET(
@@ -33,13 +36,14 @@ export async function GET(
     }
 
     await dbConnect();
-    const post = await HomeTuition.findById(id);
+    const viewer = await getViewerAccess();
+    const post = await HomeTuition.findById(id).lean();
 
     if (!post) {
       return NextResponse.json({ error: 'Post not found' }, { status: 404 });
     }
 
-    return NextResponse.json(post);
+    return NextResponse.json(sanitizeHomeTuitionRecord(post, viewer));
   } catch {
     return NextResponse.json({ error: 'Failed to fetch post' }, { status: 500 });
   }

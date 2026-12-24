@@ -450,7 +450,7 @@ export default function VacanciesClient({ initialVacancies }) {
               <div className="w-16 h-16 bg-blue-50 rounded-full flex items-center justify-center mx-auto mb-4">
                 <Loader2 className="w-8 h-8 text-blue-500 animate-spin" />
               </div>
-              <h2 className="text-2xl font-bold text-gray-900 mb-2">Profile Upgraded!</h2>
+              <h1 className="text-2xl font-bold text-gray-900 mb-2">Profile Upgraded!</h1>
               <p className="text-gray-600 mb-6">
                 We detected that your account has been upgraded to a specialized role. Please sign out and sign back in to access job vacancies.
               </p>
@@ -460,7 +460,7 @@ export default function VacanciesClient({ initialVacancies }) {
               <div className="w-16 h-16 bg-red-50 rounded-full flex items-center justify-center mx-auto mb-4">
                 <X className="w-8 h-8 text-red-500" />
               </div>
-              <h2 className="text-2xl font-bold text-gray-900 mb-2">Access Denied</h2>
+              <h1 className="text-2xl font-bold text-gray-900 mb-2">Access Denied</h1>
               <p className="text-gray-600 mb-6">
                 You must be a registered member (Teacher, Non-Teacher, School, Coaching, or Consultant) to view and apply for job vacancies.
               </p>
