@@ -2,8 +2,8 @@
 
 import { signOut, useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
-import { useState, useEffect } from "react";
-import { Briefcase, GraduationCap, Building2, School, Users, LogOut, Plus, Pencil, Trash2, Home, BookOpen, Clock, MapPin, Mail } from "lucide-react";
+import { useState, useEffect, useCallback } from "react";
+import { Briefcase, GraduationCap, Building2, School, Users, LogOut, Plus, Pencil, Trash2, Home, BookOpen, Clock, MapPin, Mail, AlertCircle, RefreshCw } from "lucide-react";
 import TeacherProfileView from "@/components/TeacherProfileView";
 import NonTeacherProfileView from "@/components/NonTeacherProfileView";
 import CoachingProfileView from "@/components/CoachingProfileView";
@@ -55,83 +55,200 @@ export default function Dashboard() {
   const [userVacancies, setUserVacancies] = useState([]);
   const [userApplications, setUserApplications] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadErrors, setLoadErrors] = useState([]);
+  const [sessionError, setSessionError] = useState("");
+  const [roleSyncNotice, setRoleSyncNotice] = useState("");
+  const [retryTick, setRetryTick] = useState(0);
 
-  // Fetch profiles if user is logged in
-  useEffect(() => {
-    if (session?.user?.email) {
-      const email = session.user.email;
-      setLoading(true);
+  const userEmail = session?.user?.email || "";
+  const userId = session?.user?.id || "";
+  const userRole = session?.user?.role || "";
 
-      const fetchAllProfiles = async () => {
+  const fetchWithTimeout = useCallback(async (url, parentSignal, timeoutMs = 10000, fetchOptions = {}) => {
+    const timeoutController = new AbortController();
+    const timer = setTimeout(() => timeoutController.abort(new Error("Request timed out")), timeoutMs);
+    const onParentAbort = () => timeoutController.abort(parentSignal?.reason);
+    if (parentSignal) {
+      if (parentSignal.aborted) {
+        clearTimeout(timer);
+        throw new DOMException("Aborted", "AbortError");
+      }
+      parentSignal.addEventListener("abort", onParentAbort, { once: true });
+    }
+
+    try {
+      const res = await fetch(url, {
+        ...fetchOptions,
+        signal: timeoutController.signal,
+        credentials: "same-origin",
+      });
+      const text = await res.text();
+      let data = null;
+      if (text) {
         try {
-          // Parallel Fetching for speed
-          // Parallel Fetching for speed
-          const [teacherRes, nonTeacherRes, coachingRes, schoolRes, parentRes, studentRes, consultantRes, htRes, vacRes, appRes] = await Promise.all([
-            fetch(`/api/teachers?email=${email}`),
-            fetch(`/api/non-teachers?email=${email}`),
-            fetch(`/api/coaching?email=${email}&ownerId=${session.user.id}`),
-            fetch(`/api/schools?email=${email}`),
-            fetch(`/api/parents?email=${email}`),
-            fetch(`/api/students?email=${email}`),
-            fetch(`/api/consultants?ownerId=${session.user.id}`),
-            fetch(`/api/hometuition?email=${email}`),
-            fetch(`/api/vacancies?postedBy=${session.user.id}`),
-            fetch(`/api/applications`)
-          ]);
+          data = JSON.parse(text);
+        } catch {
+          throw new Error(`Invalid JSON response (${res.status})`);
+        }
+      }
+      if (!res.ok) {
+        const err = new Error(data?.error || data?.message || `HTTP ${res.status}`);
+        err.status = res.status;
+        throw err;
+      }
+      return data;
+    } finally {
+      clearTimeout(timer);
+      if (parentSignal) {
+        parentSignal.removeEventListener("abort", onParentAbort);
+      }
+    }
+  }, []);
 
-          const [teacherData, nonTeacherData, coachingData, schoolData, parentData, studentData, consultantData, htData, vacData, appData] = await Promise.all([
-            teacherRes.json(),
-            nonTeacherRes.json(),
-            coachingRes.json(),
-            schoolRes.json(),
-            parentRes.json(),
-            studentRes.json(),
-            consultantRes.json(),
-            htRes.json(),
-            vacRes.json(),
-            appRes.json()
-          ]);
+  // Redirect unauthenticated visitors safely inside useEffect
+  useEffect(() => {
+    if (status === "unauthenticated") {
+      setLoading(false);
+      router.replace("/login");
+    }
+  }, [status, router]);
 
-          if (teacherData?.teachers?.length > 0) setTeacherProfile(teacherData.teachers[0]);
-          if (nonTeacherData?.staff?.length > 0) setNonTeacherProfile(nonTeacherData.staff[0]);
-          if (coachingData?.length > 0) setCoachingProfile(coachingData[0]);
-          if (schoolData?.schools?.length > 0) setSchoolProfile(schoolData.schools[0]);
-          if (parentData && !parentData.error) setParentProfile(parentData);
-          if (studentData && !studentData.error) setStudentProfile(studentData);
-          if (consultantData?.length > 0) setConsultantProfile(consultantData[0]);
-          if (Array.isArray(htData)) setHomeTuitions(htData);
-          if (Array.isArray(vacData)) setUserVacancies(vacData);
-          if (Array.isArray(appData)) setUserApplications(appData);
+  // Fetch profiles cleanly with per-request timeouts, partial failure isolation, and abort cleanup
+  useEffect(() => {
+    if (status !== "authenticated") {
+      if (status !== "loading") setLoading(false);
+      return;
+    }
 
-          // 🔹 Role Synchronization Check
-          const hasSpecializedProfile = teacherData?.teachers?.length > 0 ||
-            nonTeacherData?.staff?.length > 0 ||
-            coachingData?.length > 0 ||
-            schoolData?.schools?.length > 0 ||
-            consultantData?.length > 0;
+    if (!userEmail) {
+      setSessionError("Your session is missing an email address. Please sign in again.");
+      setLoading(false);
+      return;
+    }
 
-          if (session?.user?.role === 'user' && hasSpecializedProfile) {
-            console.log("Detecting specialized profile for 'user' role. Syncing...");
-            const syncRes = await fetch('/api/user/sync-role', { method: 'POST' });
-            const syncData = await syncRes.json();
-            if (syncData.synced) {
-              console.log("Role synchronized successfully:", syncData.role);
-              // We won't force a reload here to avoid infinite loops, 
-              // but we'll notify that they might need to re-login for full access.
-              alert(`Your account has been upgraded to ${syncData.role}! Please sign out and sign back in to access restricted features like Vacancies.`);
-            }
-          }
+    const controller = new AbortController();
+    let active = true;
 
-        } catch (err) {
-          console.error("Failed to fetch profiles", err);
-        } finally {
+    const fetchAllProfiles = async () => {
+      setLoading(true);
+      setLoadErrors([]);
+      setSessionError("");
+
+      const encodedEmail = encodeURIComponent(userEmail);
+      const encodedId = userId ? encodeURIComponent(userId) : "";
+
+      const requests = [
+        { key: "Teacher profile", url: `/api/teachers?email=${encodedEmail}` },
+        { key: "Staff profile", url: `/api/non-teachers?email=${encodedEmail}` },
+        {
+          key: "Coaching profile",
+          url: encodedId ? `/api/coaching?email=${encodedEmail}&ownerId=${encodedId}` : `/api/coaching?email=${encodedEmail}`,
+        },
+        { key: "School profile", url: `/api/schools?email=${encodedEmail}` },
+        { key: "Parent profile", url: `/api/parents?email=${encodedEmail}` },
+        { key: "Student profile", url: `/api/students?email=${encodedEmail}` },
+        {
+          key: "Consultant profile",
+          url: encodedId ? `/api/consultants?ownerId=${encodedId}` : `/api/consultants?email=${encodedEmail}`,
+        },
+        { key: "Home tuitions", url: `/api/hometuition?email=${encodedEmail}` },
+        {
+          key: "Job posts",
+          url: encodedId ? `/api/vacancies?postedBy=${encodedId}` : null,
+        },
+        { key: "Applications", url: `/api/applications` },
+      ];
+
+      try {
+        const settled = await Promise.allSettled(
+          requests.map((req) =>
+            req.url ? fetchWithTimeout(req.url, controller.signal) : Promise.resolve([])
+          )
+        );
+
+        if (!active || controller.signal.aborted) return;
+
+        const errors = [];
+        let unauthorizedCount = 0;
+
+        const getValue = (idx, fallback = null) => {
+          const item = settled[idx];
+          if (item.status === "fulfilled") return item.value;
+          const reason = item.reason;
+          if (reason?.name === "AbortError" && controller.signal.aborted) return fallback;
+          if (reason?.status === 401) unauthorizedCount++;
+          console.error(`Dashboard fetch failed (${requests[idx].key}):`, reason);
+          errors.push({ key: requests[idx].key, message: reason?.message || "Failed to load", status: reason?.status });
+          return fallback;
+        };
+
+        const teacherData = getValue(0);
+        const nonTeacherData = getValue(1);
+        const coachingData = getValue(2);
+        const schoolData = getValue(3);
+        const parentData = getValue(4);
+        const studentData = getValue(5);
+        const consultantData = getValue(6);
+        const htData = getValue(7, []);
+        const vacData = getValue(8, []);
+        const appData = getValue(9, []);
+
+        setTeacherProfile(teacherData?.teachers?.length > 0 ? teacherData.teachers[0] : null);
+        setNonTeacherProfile(nonTeacherData?.staff?.length > 0 ? nonTeacherData.staff[0] : null);
+        setCoachingProfile(Array.isArray(coachingData) && coachingData.length > 0 ? coachingData[0] : null);
+        setSchoolProfile(schoolData?.schools?.length > 0 ? schoolData.schools[0] : null);
+        setParentProfile(parentData && !parentData.error ? parentData : null);
+        setStudentProfile(studentData && !studentData.error ? studentData : null);
+        setConsultantProfile(Array.isArray(consultantData) && consultantData.length > 0 ? consultantData[0] : null);
+        setHomeTuitions(Array.isArray(htData) ? htData : []);
+        setUserVacancies(Array.isArray(vacData) ? vacData : []);
+        setUserApplications(Array.isArray(appData) ? appData : []);
+
+        if (unauthorizedCount > 0 && unauthorizedCount === errors.length) {
+          setSessionError("Your session has expired or is unauthorized. Please sign in again.");
+        }
+        setLoadErrors(errors);
+
+        const hasSpecializedProfile =
+          teacherData?.teachers?.length > 0 ||
+          nonTeacherData?.staff?.length > 0 ||
+          (Array.isArray(coachingData) && coachingData.length > 0) ||
+          schoolData?.schools?.length > 0 ||
+          (Array.isArray(consultantData) && consultantData.length > 0);
+
+        if (userRole === "user" && hasSpecializedProfile) {
+          fetchWithTimeout("/api/user/sync-role", controller.signal, 8000, { method: "POST" })
+            .then((syncData) => {
+              if (active && syncData?.synced) {
+                setRoleSyncNotice(
+                  `Your account has been upgraded to ${syncData.role}. Please sign out and sign back in to access restricted features like Vacancies.`
+                );
+              }
+            })
+            .catch((err) => {
+              if (err?.name !== "AbortError") {
+                console.error("Role sync failed:", err);
+              }
+            });
+        }
+      } catch (err) {
+        if (!active || err?.name === "AbortError") return;
+        console.error("Failed to fetch profiles", err);
+        setLoadErrors([{ key: "Dashboard", message: err?.message || "Failed to load dashboard data" }]);
+      } finally {
+        if (active) {
           setLoading(false);
         }
-      };
+      }
+    };
 
-      fetchAllProfiles();
-    }
-  }, [session]);
+    fetchAllProfiles();
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [status, userEmail, userId, userRole, retryTick, fetchWithTimeout]);
 
   const handleLogout = async () => {
     await signOut({ callbackUrl: "/login" }); // Redirect user to login after logout
@@ -162,9 +279,12 @@ export default function Dashboard() {
     );
   }
 
-  if (!session) {
-    router.push("/login"); // Redirect to login if user is not authenticated
-    return null;
+  if (status === "unauthenticated" || !session) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gray-50">
+        <p className="text-gray-500 font-medium">Redirecting to login...</p>
+      </div>
+    );
   }
 
   const hasAnyProfile = teacherProfile || nonTeacherProfile || coachingProfile || schoolProfile || parentProfile || studentProfile || consultantProfile;
@@ -195,6 +315,66 @@ export default function Dashboard() {
             <LogOut className="w-4 h-4" /> Sign Out
           </button>
         </div>
+
+        {/* SESSION / PARTIAL LOAD / ROLE SYNC NOTICES */}
+        {sessionError && (
+          <div role="alert" className="bg-red-50 border border-red-200 text-red-800 px-5 py-4 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 text-sm font-medium">
+              <AlertCircle className="w-5 h-5 text-red-600 shrink-0" />
+              <span>{sessionError}</span>
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setRetryTick((t) => t + 1)}
+                className="px-3.5 py-1.5 rounded-lg bg-white border border-red-200 text-red-700 text-xs font-semibold hover:bg-red-100 transition inline-flex items-center gap-1.5"
+              >
+                <RefreshCw className="w-3.5 h-3.5" /> Retry
+              </button>
+              <button
+                type="button"
+                onClick={() => router.push("/login")}
+                className="px-3.5 py-1.5 rounded-lg bg-red-600 text-white text-xs font-semibold hover:bg-red-700 transition"
+              >
+                Sign In
+              </button>
+            </div>
+          </div>
+        )}
+
+        {!sessionError && loadErrors.length > 0 && (
+          <div role="alert" className="bg-amber-50 border border-amber-200 text-amber-900 px-5 py-4 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5 text-sm">
+              <AlertCircle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-semibold">Some dashboard sections could not be loaded:</p>
+                <p className="text-xs text-amber-800 mt-0.5">
+                  {loadErrors.map((e) => e.key).join(", ")}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setRetryTick((t) => t + 1)}
+              className="px-4 py-2 rounded-lg bg-amber-600 text-white text-xs font-semibold hover:bg-amber-700 transition inline-flex items-center gap-1.5 self-start sm:self-center"
+            >
+              <RefreshCw className="w-3.5 h-3.5" /> Retry
+            </button>
+          </div>
+        )}
+
+        {roleSyncNotice && (
+          <div className="bg-blue-50 border border-blue-200 text-blue-900 px-5 py-3.5 rounded-xl text-sm font-medium flex items-center justify-between gap-3">
+            <span>{roleSyncNotice}</span>
+            <button
+              type="button"
+              onClick={() => setRoleSyncNotice("")}
+              className="text-xs font-bold text-blue-700 hover:underline shrink-0"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
 
         {/* MAIN LAYOUT GRID */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">

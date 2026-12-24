@@ -42,13 +42,13 @@ export const authOptions = {
 
         await dbConnect();
 
-        // Match exact normalized email or legacy mixed-case email safely
-        const user = await User.findOne({
-          $or: [
-            { email: normalizedEmail },
-            { email: new RegExp(`^${escapeEmailRegex(normalizedEmail)}$`, "i") },
-          ],
-        });
+        // Match exact normalized email via unique index first; fall back to case-insensitive regex for legacy records
+        let user = await User.findOne({ email: normalizedEmail });
+        if (!user) {
+          user = await User.findOne({
+            email: new RegExp(`^${escapeEmailRegex(normalizedEmail)}$`, "i"),
+          });
+        }
 
         if (!user || !user.password) {
           throw new Error("Invalid email or password");
@@ -94,12 +94,12 @@ export const authOptions = {
 
           await dbConnect();
           const email = user.email.trim().toLowerCase();
-          let existingUser = await User.findOne({
-            $or: [
-              { email },
-              { email: new RegExp(`^${escapeEmailRegex(email)}$`, "i") },
-            ],
-          });
+          let existingUser = await User.findOne({ email });
+          if (!existingUser) {
+            existingUser = await User.findOne({
+              email: new RegExp(`^${escapeEmailRegex(email)}$`, "i"),
+            });
+          }
 
           if (!existingUser) {
             existingUser = await User.create({
@@ -132,14 +132,16 @@ export const authOptions = {
         try {
           await dbConnect();
           const normalizedEmail = token.email.trim().toLowerCase();
-          const dbUser = await User.findOne({
-            $or: [
-              { email: normalizedEmail },
-              { email: new RegExp(`^${escapeEmailRegex(normalizedEmail)}$`, "i") },
-            ],
-          })
+          let dbUser = await User.findOne({ email: normalizedEmail })
             .select("role isSuspended suspensionEndDate")
             .lean();
+          if (!dbUser) {
+            dbUser = await User.findOne({
+              email: new RegExp(`^${escapeEmailRegex(normalizedEmail)}$`, "i"),
+            })
+              .select("role isSuspended suspensionEndDate")
+              .lean();
+          }
 
           if (dbUser) {
             if (isUserSuspended(dbUser)) {

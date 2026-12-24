@@ -20,6 +20,10 @@ export async function GET() {
 
         await dbConnect();
 
+        if (!mongoose.isValidObjectId(user.id)) {
+            return NextResponse.json([]);
+        }
+
         const applications = await Application.find({ userId: user.id })
             .populate('vacancyId')
             .sort({ createdAt: -1 })
