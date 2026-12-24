@@ -1,47 +1,90 @@
 import { NextResponse } from 'next/server';
+import { isValidObjectId } from 'mongoose';
 import dbConnect from '@/lib/dbConnect';
 import ParentProfile from '@/model/ParentProfile';
-import { getServerSession, type AuthOptions } from "next-auth";
-import { authOptions } from "@/lib/auth";
+import { isOwnerOrAdmin, pickAllowedFields, requireAuth } from '@/lib/security';
 
-export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
+const PARENT_ALLOWED_FIELDS = [
+  'name',
+  'contact',
+  'address',
+  'numberOfChildren',
+  'children',
+  'employmentType',
+  'currentCity',
+  'currentCountry',
+  'currentState',
+  'nativeCity',
+  'nativeCountry',
+  'nativeState',
+] as const;
+
+export async function GET(
+  _req: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
   try {
-    await dbConnect();
+    const { user, error } = await requireAuth();
+    if (error) return error;
+
     const { id } = await params;
+    if (!isValidObjectId(id)) {
+      return NextResponse.json({ error: 'Invalid profile ID' }, { status: 400 });
+    }
+
+    await dbConnect();
     const profile = await ParentProfile.findById(id);
     if (!profile) {
       return NextResponse.json({ error: 'Profile not found' }, { status: 404 });
     }
+
+    if (!isOwnerOrAdmin(user, { ownerEmail: profile.userEmail })) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    }
+
     return NextResponse.json(profile);
-  } catch (error) {
-    return NextResponse.json({ error: (error as Error).message }, { status: 500 });
+  } catch {
+    return NextResponse.json({ error: 'Failed to fetch profile' }, { status: 500 });
   }
 }
 
-export async function PUT(req: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function PUT(
+  req: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
   try {
-    await dbConnect();
-    const session = await getServerSession(authOptions as AuthOptions);
-
-    if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    const { user, error } = await requireAuth({ checkSuspension: true });
+    if (error) return error;
 
     const { id } = await params;
-    const body = await req.json();
+    if (!isValidObjectId(id)) {
+      return NextResponse.json({ error: 'Invalid profile ID' }, { status: 400 });
+    }
 
-    const updatedProfile = await ParentProfile.findByIdAndUpdate(
-      id,
-      body,
-      { new: true, runValidators: true }
-    );
-
-    if (!updatedProfile) {
+    await dbConnect();
+    const existing = await ParentProfile.findById(id);
+    if (!existing) {
       return NextResponse.json({ error: 'Profile not found' }, { status: 404 });
     }
 
+    if (!isOwnerOrAdmin(user, { ownerEmail: existing.userEmail })) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    }
+
+    const body = await req.json();
+    const safeUpdate = pickAllowedFields<Record<string, unknown>>(
+      body,
+      PARENT_ALLOWED_FIELDS
+    );
+
+    const updatedProfile = await ParentProfile.findByIdAndUpdate(
+      id,
+      { $set: safeUpdate },
+      { new: true, runValidators: true }
+    );
+
     return NextResponse.json(updatedProfile);
-  } catch (error) {
-    return NextResponse.json({ error: (error as Error).message }, { status: 500 });
+  } catch {
+    return NextResponse.json({ error: 'Failed to update profile' }, { status: 500 });
   }
 }

@@ -8,6 +8,7 @@ import School from '@/model/School';
 import Consultant from '@/model/Consultant';
 import ParentProfile from '@/model/ParentProfile';
 import StudentProfile from '@/model/StudentProfile';
+import { checkUserSuspension } from '@/lib/security';
 
 /* =======================================
    GET: Fetch all messages for the recipient
@@ -71,6 +72,14 @@ export async function POST(req: Request) {
         }
 
         await dbConnect();
+
+        const suspension = await checkUserSuspension(id, email);
+        if (suspension.suspended) {
+            return NextResponse.json(
+                { error: suspension.message || 'Your account is suspended from sending messages.' },
+                { status: 403 }
+            );
+        }
 
         // -------------------------------------------------------------
         // ROLE & AUTHORIZATION LOGIC

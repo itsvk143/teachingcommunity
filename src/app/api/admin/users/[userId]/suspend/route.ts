@@ -1,3 +1,4 @@
+import { isValidObjectId } from 'mongoose';
 import { NextResponse } from 'next/server';
 import dbConnect from '@/lib/dbConnect';
 import User from '@/model/User';
@@ -19,6 +20,9 @@ export async function POST(
         }
 
         const { userId } = await params;
+        if (!isValidObjectId(userId)) {
+            return NextResponse.json({ error: 'Invalid user ID.' }, { status: 400 });
+        }
         const body = await req.json();
         const { duration } = body; // '1week', 'permanent', 'lift'
 

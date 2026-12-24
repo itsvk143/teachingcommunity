@@ -4,13 +4,22 @@ import User from "../model/User";
 import dbConnect from "./dbConnect";
 import bcrypt from "bcryptjs";
 
+function escapeEmailRegex(input) {
+  return input.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function isUserSuspended(dbUser) {
+  if (!dbUser?.isSuspended) return false;
+  if (!dbUser.suspensionEndDate) return true;
+  return new Date() < new Date(dbUser.suspensionEndDate);
+}
+
 export const authOptions = {
   providers: [
     /* ================= GOOGLE ================= */
     GoogleProvider({
       clientId: process.env.GOOGLE_CLIENT_ID,
       clientSecret: process.env.GOOGLE_CLIENT_SECRET,
-      allowDangerousEmailAccountLinking: true,
     }),
 
     /* ================= CREDENTIALS ================= */
@@ -22,24 +31,47 @@ export const authOptions = {
       },
 
       async authorize(credentials) {
+        if (!credentials?.email || !credentials?.password) {
+          throw new Error("Email and password are required");
+        }
+
+        const normalizedEmail = credentials.email.trim().toLowerCase();
+        if (!normalizedEmail) {
+          throw new Error("Invalid email or password");
+        }
+
         await dbConnect();
 
-        const user = await User.findOne({ email: credentials.email });
-        if (!user) throw new Error("User not found");
+        // Match exact normalized email or legacy mixed-case email safely
+        const user = await User.findOne({
+          $or: [
+            { email: normalizedEmail },
+            { email: new RegExp(`^${escapeEmailRegex(normalizedEmail)}$`, "i") },
+          ],
+        });
+
+        if (!user || !user.password) {
+          throw new Error("Invalid email or password");
+        }
+
+        if (isUserSuspended(user)) {
+          throw new Error("Account is suspended");
+        }
 
         const isValid = bcrypt.compareSync(
-          credentials.password,
+          String(credentials.password),
           user.password
         );
 
-        if (!isValid) throw new Error("Invalid email or password");
+        if (!isValid) {
+          throw new Error("Invalid email or password");
+        }
 
-        // ✅ IMPORTANT: RETURN ROLE
         return {
           id: user._id.toString(),
           name: user.name,
-          email: user.email,
-          role: user.role, // ⭐ REQUIRED
+          email: user.email.toLowerCase(),
+          role: user.role,
         };
       },
     }),
@@ -49,33 +81,41 @@ export const authOptions = {
     strategy: "jwt",
   },
 
-  debug: true, // 🔹 Enable Debug Logs
+  debug: process.env.NODE_ENV === "development",
 
   callbacks: {
     /* ================= SIGN IN (Auto-Register) ================= */
-    async signIn({ user, account }) {
-      if (account.provider === 'google') {
+    async signIn({ user, account, profile }) {
+      if (account?.provider === "google") {
         try {
-          console.log("SignIn Callback Started:", user.email);
+          if (!user?.email || profile?.email_verified === false) {
+            return false;
+          }
+
           await dbConnect();
-          const email = user.email.toLowerCase();
-          const existingUser = await User.findOne({ email });
-          console.log("User Exists:", !!existingUser);
+          const email = user.email.trim().toLowerCase();
+          let existingUser = await User.findOne({
+            $or: [
+              { email },
+              { email: new RegExp(`^${escapeEmailRegex(email)}$`, "i") },
+            ],
+          });
 
           if (!existingUser) {
-            console.log("Creating new user...");
-            await User.create({
+            existingUser = await User.create({
               name: user.name,
-              email: email,
-              role: 'user',
+              email,
+              role: "user",
             });
-            console.log("New user created successfully");
+          } else if (isUserSuspended(existingUser)) {
+            return false;
           }
+
           return true;
         } catch (error) {
           console.error("Error in SignIn Callback:", error);
-          // ⚠️ FAIL OPEN: Return true to allow login even if DB check fails
-          return true;
+          // Fail closed on DB/auth verification errors
+          return false;
         }
       }
       return true;
@@ -88,18 +128,30 @@ export const authOptions = {
         token.id = user.id || user._id;
       }
 
-      // Fix for OAuth: Fetch role from DB if missing
-      if (!token.role && token.email) {
+      if (token.email) {
         try {
           await dbConnect();
-          const dbUser = await User.findOne({ email: token.email });
+          const normalizedEmail = token.email.trim().toLowerCase();
+          const dbUser = await User.findOne({
+            $or: [
+              { email: normalizedEmail },
+              { email: new RegExp(`^${escapeEmailRegex(normalizedEmail)}$`, "i") },
+            ],
+          })
+            .select("role isSuspended suspensionEndDate")
+            .lean();
+
           if (dbUser) {
+            if (isUserSuspended(dbUser)) {
+              token.suspended = true;
+            } else {
+              token.suspended = false;
+            }
             token.role = dbUser.role;
             token.id = dbUser._id.toString();
           }
         } catch (error) {
           console.error("Error in JWT callback (DB fetch):", error);
-          // Fallback: do not fail session
         }
       }
 
@@ -108,13 +160,16 @@ export const authOptions = {
 
     /* ================= SESSION ================= */
     async session({ session, token }) {
+      if (token?.suspended) {
+        return null;
+      }
       if (session.user) {
         session.user.id = token.id;
-        session.user.role = token.role; // ⭐ EXPOSE ROLE TO CLIENT
+        session.user.role = token.role;
       }
       return session;
     },
   },
 
-  secret: process.env.JWT_SECRET,
+  secret: process.env.NEXTAUTH_SECRET || process.env.JWT_SECRET,
 };

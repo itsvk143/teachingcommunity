@@ -1,30 +1,54 @@
 import { NextResponse } from 'next/server';
 import dbConnect from '@/lib/dbConnect';
 import ParentProfile from '@/model/ParentProfile';
-import { getServerSession, type AuthOptions } from "next-auth";
-import { authOptions } from "@/lib/auth";
+import {
+  isOwnerOrAdmin,
+  parsePagination,
+  pickAllowedFields,
+  requireAuth,
+  upgradeUserRoleSafely,
+} from '@/lib/security';
+
+const PARENT_CREATE_FIELDS = [
+  'name',
+  'contact',
+  'address',
+  'numberOfChildren',
+  'children',
+  'employmentType',
+  'currentCity',
+  'currentCountry',
+  'currentState',
+  'nativeCity',
+  'nativeCountry',
+  'nativeState',
+] as const;
 
 export async function GET(req: Request) {
   try {
+    const { user, error } = await requireAuth();
+    if (error) return error;
+
     await dbConnect();
     const { searchParams } = new URL(req.url);
     const email = searchParams.get('email');
 
     if (email) {
-      const profile = await ParentProfile.findOne({ userEmail: email });
+      if (!isOwnerOrAdmin(user, { ownerEmail: email })) {
+        return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+      }
+      const profile = await ParentProfile.findOne({
+        userEmail: email.trim().toLowerCase(),
+      });
       return NextResponse.json(profile);
     }
 
-    // If no email, check for Admin session
-    const session = await getServerSession(authOptions as AuthOptions);
-    if ((session?.user as { role?: string })?.role === 'admin') {
-      const page = parseInt(searchParams.get('page') || '1');
-      const limit = parseInt(searchParams.get('limit') || '25');
-      const skip = (page - 1) * limit;
+    if (user.role === 'admin') {
+      const { page, limit, skip } = parsePagination(searchParams);
 
       const [profiles, total] = await Promise.all([
         ParentProfile.find({}).sort({ createdAt: -1 }).skip(skip).limit(limit),
-        ParentProfile.countDocuments({})
+        ParentProfile.countDocuments({}),
       ]);
 
       return NextResponse.json({
@@ -32,42 +56,48 @@ export async function GET(req: Request) {
         pagination: {
           total,
           page,
-          pages: Math.ceil(total / limit)
-        }
+          pages: Math.ceil(total / limit),
+        },
       });
     }
 
-    return NextResponse.json({ error: 'Email is required or unauthorized access' }, { status: 400 });
-
-  } catch (error) {
-    return NextResponse.json({ error: (error as Error).message }, { status: 500 });
+    return NextResponse.json(
+      { error: 'Email is required or unauthorized access' },
+      { status: 403 }
+    );
+  } catch {
+    return NextResponse.json({ error: 'Failed to fetch parent profiles' }, { status: 500 });
   }
 }
 
 export async function POST(req: Request) {
   try {
+    const { user, error } = await requireAuth({ checkSuspension: true });
+    if (error) return error;
     await dbConnect();
-    const session = await getServerSession(authOptions as AuthOptions);
 
-    if (!session || !session.user || !session.user.email) {
+    if (!user.email) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const body = await req.json();
-
-    // Check if profile already exists
-    const existingProfile = await ParentProfile.findOne({ userEmail: session.user.email });
+    const normalizedEmail = user.email.trim().toLowerCase();
+    const existingProfile = await ParentProfile.findOne({ userEmail: normalizedEmail });
     if (existingProfile) {
       return NextResponse.json({ error: 'Profile already exists' }, { status: 400 });
     }
 
+    const body = await req.json();
+    const safeData = pickAllowedFields<Record<string, unknown>>(body, PARENT_CREATE_FIELDS);
+
     const newProfile = await ParentProfile.create({
-      ...body,
-      userEmail: session.user.email
+      ...safeData,
+      userEmail: normalizedEmail,
     });
 
+    await upgradeUserRoleSafely(user.id, 'parent');
+
     return NextResponse.json(newProfile, { status: 201 });
-  } catch (error) {
-    return NextResponse.json({ error: (error as Error).message }, { status: 500 });
+  } catch {
+    return NextResponse.json({ error: 'Failed to create parent profile' }, { status: 500 });
   }
 }

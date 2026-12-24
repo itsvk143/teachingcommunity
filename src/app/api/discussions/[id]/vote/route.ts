@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { isValidObjectId } from 'mongoose';
 import dbConnect from '@/lib/dbConnect';
 import Discussion from '@/model/Discussion';
 import User from '@/model/User';
@@ -22,6 +23,9 @@ export async function POST(
         await dbConnect();
         const unwrappedParams = await params;
         const { id } = unwrappedParams;
+        if (!isValidObjectId(id)) {
+            return NextResponse.json({ error: 'Invalid discussion ID' }, { status: 400 });
+        }
         const body = await req.json();
         const { action } = body; // 'upvote' or 'downvote'
 

@@ -1,69 +1,94 @@
 import { NextResponse } from 'next/server';
-import { getServerSession, AuthOptions } from 'next-auth';
-import { authOptions } from '@/lib/auth';
+import { isValidObjectId } from 'mongoose';
 import dbConnect from '@/lib/dbConnect';
 import Consultant from '@/model/Consultant';
-import User from '@/model/User';
 import slugify from 'slugify';
+import {
+  escapeRegex,
+  pickAllowedFields,
+  requireAuth,
+  upgradeUserRoleSafely,
+} from '@/lib/security';
+
+const CONSULTANT_CREATE_ALLOWED_FIELDS = [
+  'name',
+  'brand_name',
+  'description',
+  'consultation_fee',
+  'address_line1',
+  'address_line2',
+  'city',
+  'country',
+  'state',
+  'pincode',
+  'phone',
+  'email',
+  'website_url',
+  'logo_url',
+] as const;
 
 export async function GET(req: Request) {
-    try {
-        await dbConnect();
-        const { searchParams } = new URL(req.url);
-        const ownerId = searchParams.get('ownerId');
-        const email = searchParams.get('email');
+  try {
+    await dbConnect();
+    const { searchParams } = new URL(req.url);
+    const ownerId = searchParams.get('ownerId');
+    const email = searchParams.get('email');
 
-        const criteria = [];
-        if (email) criteria.push({ email: { $regex: new RegExp(`^${email}$`, 'i') } });
-        if (ownerId) criteria.push({ owner_user_id: ownerId });
-
-        const query = criteria.length > 0 ? { $or: criteria } : {};
-        const consultants = await Consultant.find(query).sort({ createdAt: -1 });
-        return NextResponse.json(consultants);
-    } catch (error) {
-        return NextResponse.json({ error: (error as Error).message }, { status: 500 });
+    const criteria: Record<string, unknown>[] = [];
+    if (email) {
+      criteria.push({
+        email: { $regex: new RegExp(`^${escapeRegex(email, 254)}$`, 'i') },
+      });
     }
+    if (ownerId && isValidObjectId(ownerId)) {
+      criteria.push({ owner_user_id: ownerId });
+    }
+
+    const query = criteria.length > 0 ? { $or: criteria } : {};
+    const consultants = await Consultant.find(query).sort({ createdAt: -1 });
+    return NextResponse.json(consultants);
+  } catch {
+    return NextResponse.json({ error: 'Failed to fetch consultants' }, { status: 500 });
+  }
 }
 
 export async function POST(req: Request) {
-    try {
-        await dbConnect();
-        const body = await req.json();
-        const session = await getServerSession(authOptions as AuthOptions);
+  try {
+    const { user, error } = await requireAuth({ checkSuspension: true });
+    if (error) return error;
+    await dbConnect();
 
-        // Basic Validation
-        if (!body.name || !body.email || !body.phone) {
-            return NextResponse.json(
-                { error: 'Name, email, and phone are required' },
-                { status: 400 }
-            );
-        }
+    const body = await req.json();
 
-        if (!body.slug && body.brand_name) {
-            body.slug = slugify(body.brand_name, { lower: true, strict: true });
-        } else if (!body.slug && body.name) {
-            body.slug = slugify(body.name, { lower: true, strict: true });
-        }
-
-        // Attach User ID if available and update role
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const userId = (session?.user as any)?.id;
-        if (userId) {
-            body.owner_user_id = userId;
-            // Upgrade user role to consultant
-            await User.findByIdAndUpdate(userId, { role: 'consultant' });
-        }
-
-        const newConsultant = await Consultant.create(body);
-        return NextResponse.json(newConsultant, { status: 201 });
-    } catch (error) {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        if ((error as any).code === 11000) {
-            return NextResponse.json(
-                { error: 'Duplicate entry: A record with this email, slug, or ID already exists.' },
-                { status: 400 }
-            );
-        }
-        return NextResponse.json({ error: (error as Error).message }, { status: 500 });
+    if (!body.name || !body.email || !body.phone) {
+      return NextResponse.json(
+        { error: 'Name, email, and phone are required' },
+        { status: 400 }
+      );
     }
+
+    const safeData = pickAllowedFields<Record<string, unknown>>(
+      body,
+      CONSULTANT_CREATE_ALLOWED_FIELDS
+    );
+
+    const slugSource = String(safeData.brand_name || safeData.name || 'consultant');
+    safeData.slug = `${slugify(slugSource, { lower: true, strict: true })}-${Date.now()}`;
+    safeData.owner_user_id = user.id;
+    safeData.is_approved = true;
+
+    const newConsultant = await Consultant.create(safeData);
+
+    await upgradeUserRoleSafely(user.id, 'consultant');
+
+    return NextResponse.json(newConsultant, { status: 201 });
+  } catch (err) {
+    if ((err as { code?: number }).code === 11000) {
+      return NextResponse.json(
+        { error: 'Duplicate entry: A record with this email, slug, or ID already exists.' },
+        { status: 400 }
+      );
+    }
+    return NextResponse.json({ error: 'Failed to create consultant' }, { status: 500 });
+  }
 }

@@ -1,8 +1,25 @@
 import { NextResponse } from 'next/server';
 import dbConnect from '@/lib/dbConnect';
 import HomeTuition from '@/model/HomeTuition';
-import { getServerSession, type AuthOptions } from "next-auth";
-import { authOptions } from "@/lib/auth";
+import { pickAllowedFields, requireAuth } from '@/lib/security';
+
+const HOMETUITION_CREATE_FIELDS = [
+  'name',
+  'role',
+  'contact',
+  'location',
+  'city',
+  'country',
+  'state',
+  'subject',
+  'classGrade',
+  'budget',
+  'description',
+  'mode',
+  'studentGender',
+  'tuitionType',
+  'tutorGenderPreference',
+] as const;
 
 export async function GET(req: Request) {
   try {
@@ -25,19 +42,14 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   try {
+    const { user, error } = await requireAuth({ checkSuspension: true });
+    if (error) return error;
     await dbConnect();
-    const session = await getServerSession(authOptions as AuthOptions);
-
-    if (!session || !session.user || !session.user.email) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
 
     const body = await req.json();
 
-    // 🔒 SECURTY CHECK: User MUST have a profile to post
-    const userEmail = session.user?.email;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const userId = (session.user as any)?.id;
+    const userEmail = user.email?.trim().toLowerCase();
+    const userId = user.id;
 
     if (!userEmail) {
       return NextResponse.json({ error: 'Unauthorized: No email found' }, { status: 401 });
@@ -59,7 +71,9 @@ export async function POST(req: Request) {
       );
     }
 
-    if (!body.name || !body.contact || !body.location || !body.classGrade || !body.subject) {
+    const safeData = pickAllowedFields<Record<string, unknown>>(body, HOMETUITION_CREATE_FIELDS);
+
+    if (!safeData.name || !safeData.contact || !safeData.location || !safeData.classGrade || !safeData.subject) {
       return NextResponse.json(
         { error: 'Missing required fields' },
         { status: 400 }
@@ -67,12 +81,12 @@ export async function POST(req: Request) {
     }
 
     const newPost = await HomeTuition.create({
-      ...body,
-      userEmail: session.user.email
+      ...safeData,
+      userEmail
     });
 
     return NextResponse.json(newPost, { status: 201 });
-  } catch (error) {
-    return NextResponse.json({ error: (error as Error).message }, { status: 500 });
+  } catch {
+    return NextResponse.json({ error: 'Failed to create post' }, { status: 500 });
   }
 }

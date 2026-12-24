@@ -24,7 +24,7 @@ const MessageSchema: Schema = new Schema(
         senderRole: {
             type: String,
             required: true,
-            enum: ['coaching', 'school', 'consultant', 'admin', 'hr'] // Added admin/hr just in case
+            enum: ['coaching', 'school', 'consultant', 'admin', 'hr', 'parent', 'student', 'user']
         },
         senderName: {
             type: String,

@@ -1,29 +1,69 @@
 import { NextResponse } from 'next/server';
-import { getServerSession, type AuthOptions } from 'next-auth';
-import { authOptions } from '@/lib/auth';
 import dbConnect from '@/lib/dbConnect';
 import Teacher from '@/model/Teacher';
-import User from '@/model/User';
+import {
+  escapeRegex,
+  parsePagination,
+  pickAllowedFields,
+  requireAuth,
+  upgradeUserRoleSafely,
+} from '@/lib/security';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 
-/* ================================
-   GET: Fetch all teachers
-   Sorted by sequence (ASC)
-================================ */
+const TEACHER_CREATE_ALLOWED_FIELDS = [
+  'name',
+  'email',
+  'phone',
+  'whatsapp',
+  'contactVisibility',
+  'categories',
+  'category',
+  'designation',
+  'gender',
+  'maritalStatus',
+  'subject',
+  'education',
+  'experience',
+  'state',
+  'nativeState',
+  'preferedState',
+  'currentlyWorkingIn',
+  'city',
+  'exams',
+  'age',
+  'dob',
+  'dobVisibility',
+  'photoUrl',
+  'about',
+  'qualifications',
+  'maxQualification',
+  'graduationQualification',
+  'maxQualificationCollege',
+  'graduationCollege',
+  'educationalQualification',
+  'currentInstitute',
+  'currentEmployeeCode',
+  'previousInstitutes',
+  'previousEmployeeCodes',
+  'ctc',
+  'resumeLink',
+  'teachingVideoLink',
+  'socialLinks',
+] as const;
+
 export async function GET(req: Request) {
   try {
     await dbConnect();
-    const { searchParams } = new URL(req.url); // Extract query params
-    const email = searchParams.get('email'); // Check for 'email' param
+    const { searchParams } = new URL(req.url);
+    const email = searchParams.get('email');
 
-    // Build filter object (case-insensitive for email)
-    const filter = email ? { email: { $regex: new RegExp(`^${email}$`, 'i') } } : {};
+    const filter = email
+      ? { email: { $regex: new RegExp(`^${escapeRegex(email, 254)}$`, 'i') } }
+      : {};
 
-    const page = parseInt(searchParams.get('page') || '1');
-    const limit = parseInt(searchParams.get('limit') || '25');
-    const skip = (page - 1) * limit;
+    const { page, limit, skip } = parsePagination(searchParams);
 
     const [teachers, total] = await Promise.all([
       Teacher.find(filter)
@@ -31,7 +71,7 @@ export async function GET(req: Request) {
         .skip(skip)
         .limit(limit)
         .lean(),
-      Teacher.countDocuments(filter)
+      Teacher.countDocuments(filter),
     ]);
 
     return NextResponse.json({
@@ -39,70 +79,74 @@ export async function GET(req: Request) {
       pagination: {
         total,
         page,
-        pages: Math.ceil(total / limit)
-      }
+        pages: Math.ceil(total / limit),
+      },
     });
   } catch (error) {
     console.error('GET /api/teachers error:', error);
     return NextResponse.json(
-      { error: `Failed to fetch teachers: ${(error as Error).message}` },
+      { error: 'Failed to fetch teachers' },
       { status: 500 }
     );
   }
 }
 
-/* ================================
-   POST: Create new teacher
-   Auto-assign sequence (last)
-================================ */
 export async function POST(req: Request) {
   try {
+    const { user, error } = await requireAuth({ checkSuspension: true });
+    if (error) return error;
+
     const body = await req.json();
     await dbConnect();
-    const session = await getServerSession(authOptions as AuthOptions);
 
-    // Normalize email
-    const email = body.email.toLowerCase();
+    const safeData = pickAllowedFields<Record<string, unknown>>(
+      body,
+      TEACHER_CREATE_ALLOWED_FIELDS
+    );
 
-    // Check for existing teacher (case-insensitive)
-    const existing = await Teacher.findOne({ email: { $regex: new RegExp(`^${email}$`, 'i') } });
-    if (existing) {
-      return NextResponse.json(
-        { error: 'Teacher already exists' },
-        { status: 409 }
-      );
+    const rawEmail =
+      user.role === 'admin' && typeof safeData.email === 'string' && safeData.email.trim()
+        ? safeData.email
+        : user.email || (typeof safeData.email === 'string' ? safeData.email : '');
+
+    if (!rawEmail || typeof rawEmail !== 'string') {
+      return NextResponse.json({ error: 'Email is required' }, { status: 400 });
     }
 
-    // 🔹 Generate slug
-    const slug = slugify(`${body.email}-${body.phone}`);
+    const email = rawEmail.trim().toLowerCase();
+    const existing = await Teacher.findOne({
+      email: { $regex: new RegExp(`^${escapeRegex(email, 254)}$`, 'i') },
+    });
+    if (existing) {
+      return NextResponse.json({ error: 'Teacher already exists' }, { status: 409 });
+    }
 
-    // 🔹 Get max sequence
-    const lastTeacher = await Teacher.findOne()
+    const phoneStr = typeof safeData.phone === 'string' ? safeData.phone : '';
+    const slug = `${slugify(`${email}-${phoneStr}`)}-${Date.now()}`;
+
+    const lastTeacher = (await Teacher.findOne()
       .sort({ sequence: -1 })
       .select('sequence')
-      .lean() as { sequence?: number } | null;
+      .lean()) as { sequence?: number } | null;
 
     const nextSequence =
       lastTeacher && typeof lastTeacher.sequence === 'number'
         ? lastTeacher.sequence + 1
         : 1;
 
-    // 🔹 Update user role to teacher if session exists
-    const userId = (session?.user as { id: string })?.id;
-    if (userId) {
-      await User.findByIdAndUpdate(userId, { role: 'teacher' });
-    }
-
-    // 🔹 Create teacher with sequence
     const newTeacher = await Teacher.create({
-      ...body,
+      ...safeData,
+      email,
       slug,
-      sequence: nextSequence, // ⭐ AUTO SEQUENCE
+      sequence: nextSequence,
+      isVerified: false,
     });
 
+    await upgradeUserRoleSafely(user.id, 'teacher');
+
     return NextResponse.json(newTeacher, { status: 201 });
-  } catch (error) {
-    console.error('POST /api/teachers error:', error);
+  } catch (err) {
+    console.error('POST /api/teachers error:', err);
     return NextResponse.json(
       { error: 'Failed to create teacher' },
       { status: 500 }
@@ -110,9 +154,6 @@ export async function POST(req: Request) {
   }
 }
 
-/* ================================
-   Utility: Slugify
-================================ */
 function slugify(input: string) {
   return input
     .toLowerCase()

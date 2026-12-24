@@ -1,26 +1,10 @@
 import { NextResponse } from 'next/server';
 
-export async function POST(req: Request) {
-  const { username, password } = await req.json();
-
-  if (
-    username === process.env.ADMIN_USERNAME &&
-    password === process.env.ADMIN_PASSWORD
-  ) {
-    const response = NextResponse.json({ success: true });
-
-    // 🔐 Set secure cookie
-    response.cookies.set('admin-auth', 'true', {
-      httpOnly: true,
-      path: '/',
-      sameSite: 'strict',
-    });
-
-    return response;
-  }
-
+export async function POST() {
+  // Deprecated legacy cookie login removed to prevent competing authentication
+  // and forgeable static cookie bypasses. Admins authenticate via NextAuth.
   return NextResponse.json(
-    { error: 'Invalid credentials' },
-    { status: 401 }
+    { error: 'Deprecated endpoint. Please sign in through NextAuth at /admin/login.' },
+    { status: 410 }
   );
 }

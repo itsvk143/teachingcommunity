@@ -521,11 +521,10 @@ export default function Dashboard() {
                                 onClick={async () => {
                                   if (!confirm("Are you sure you want to delete this job posting?")) return;
                                   try {
-                                    await fetch('/api/vacancies/admin', {
+                                    const res = await fetch(`/api/vacancies/${job._id}`, {
                                       method: 'DELETE',
-                                      headers: { 'Content-Type': 'application/json' },
-                                      body: JSON.stringify({ id: job._id })
                                     });
+                                    if (!res.ok) throw new Error('Failed');
                                     setUserVacancies(prev => prev.filter(v => v._id !== job._id));
                                   } catch { alert("Failed to delete"); }
                                 }}

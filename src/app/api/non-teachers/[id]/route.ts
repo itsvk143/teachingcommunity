@@ -1,11 +1,63 @@
 import { NextResponse } from 'next/server';
+import { isValidObjectId } from 'mongoose';
 import dbConnect from '@/lib/dbConnect';
 import NonTeacher from '@/model/NonTeacher';
+import { isOwnerOrAdmin, pickAllowedFields, requireAuth } from '@/lib/security';
 
-export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
+const NON_TEACHER_ALLOWED_FIELDS = [
+  'name',
+  'phone',
+  'whatsapp',
+  'contactVisibility',
+  'gender',
+  'jobRole',
+  'education',
+  'experience',
+  'country',
+  'state',
+  'nativeState',
+  'preferedState',
+  'age',
+  'photoUrl',
+  'maxQualification',
+  'graduationQualification',
+  'maxQualificationCollege',
+  'graduationCollege',
+  'currentInstitute',
+  'currentEmployeeCode',
+  'previousInstitutes',
+  'previousEmployeeCodes',
+  'ctc',
+  'resumeLink',
+  'introVideoLink',
+  'socialLinks',
+  'dob',
+  'dobVisibility',
+  'address',
+  'city',
+  'maritalStatus',
+  'nationality',
+  'religion',
+  'languages',
+  'careerObjective',
+  'educationalQualification',
+  'technicalSkills',
+  'workExperience',
+  'keySkills',
+  'certifications',
+] as const;
+
+export async function GET(
+  _req: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
   try {
-    await dbConnect();
     const { id } = await params;
+    if (!isValidObjectId(id)) {
+      return NextResponse.json({ error: 'Invalid Non-Teacher ID' }, { status: 400 });
+    }
+
+    await dbConnect();
     const staff = await NonTeacher.findById(id);
     if (!staff) {
       return NextResponse.json({ error: 'Non-Teacher not found' }, { status: 404 });
@@ -16,38 +68,74 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   }
 }
 
-export async function PUT(req: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function PUT(
+  req: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
   try {
+    const { user, error } = await requireAuth({ checkSuspension: true });
+    if (error) return error;
+
     const { id } = await params;
-    const body = await req.json();
+    if (!isValidObjectId(id)) {
+      return NextResponse.json({ error: 'Invalid Non-Teacher ID' }, { status: 400 });
+    }
+
     await dbConnect();
-
-    const updatedStaff = await NonTeacher.findByIdAndUpdate(
-      id,
-      { $set: body },
-      { new: true, runValidators: true }
-    );
-
-    if (!updatedStaff) {
+    const existingStaff = await NonTeacher.findById(id);
+    if (!existingStaff) {
       return NextResponse.json({ error: 'Non-Teacher not found' }, { status: 404 });
     }
 
+    if (!isOwnerOrAdmin(user, { ownerEmail: existingStaff.email })) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    }
+
+    const body = await req.json();
+    const isAdmin = user.role === 'admin';
+    const allowedFields = isAdmin
+      ? [...NON_TEACHER_ALLOWED_FIELDS, 'isVerified', 'email']
+      : NON_TEACHER_ALLOWED_FIELDS;
+
+    const safeUpdate = pickAllowedFields<Record<string, unknown>>(body, allowedFields);
+
+    const updatedStaff = await NonTeacher.findByIdAndUpdate(
+      id,
+      { $set: safeUpdate },
+      { new: true, runValidators: true }
+    );
+
     return NextResponse.json(updatedStaff);
-  } catch (error) {
-    console.error("Update error:", error);
+  } catch (err) {
+    console.error('Update error:', err);
     return NextResponse.json({ error: 'Failed to update' }, { status: 500 });
   }
 }
 
-export async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function DELETE(
+  _req: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
   try {
-    const { id } = await params;
-    await dbConnect();
-    const deleted = await NonTeacher.findByIdAndDelete(id);
+    const { user, error } = await requireAuth();
+    if (error) return error;
 
-    if (!deleted) {
+    const { id } = await params;
+    if (!isValidObjectId(id)) {
+      return NextResponse.json({ error: 'Invalid Non-Teacher ID' }, { status: 400 });
+    }
+
+    await dbConnect();
+    const existingStaff = await NonTeacher.findById(id);
+    if (!existingStaff) {
       return NextResponse.json({ error: 'Non-Teacher not found' }, { status: 404 });
     }
+
+    if (!isOwnerOrAdmin(user, { ownerEmail: existingStaff.email })) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    }
+
+    await NonTeacher.findByIdAndDelete(id);
     return NextResponse.json({ message: 'Deleted successfully' });
   } catch {
     return NextResponse.json({ error: 'Failed to delete' }, { status: 500 });

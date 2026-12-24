@@ -1,13 +1,137 @@
 import { NextResponse } from 'next/server';
+import { isValidObjectId } from 'mongoose';
 import dbConnect from '@/lib/dbConnect';
 import School from '@/model/School';
-import { getServerSession, type AuthOptions } from 'next-auth';
-import { authOptions } from '@/lib/auth';
 import slugify from 'slugify';
+import { isOwnerOrAdmin, pickAllowedFields, requireAuth } from '@/lib/security';
 
-export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
+const SCHOOL_ALLOWED_FIELDS = [
+  'name',
+  'tagline',
+  'school_type',
+  'board',
+  'medium',
+  'school_code',
+  'founded_year',
+  'registration_number',
+  'category',
+  'gender_type',
+  'phone_primary',
+  'phone_secondary',
+  'whatsapp',
+  'website_url',
+  'social_links',
+  'address_line1',
+  'city',
+  'district',
+  'country',
+  'state',
+  'pincode',
+  'landmark',
+  'area_type',
+  'google_maps_url',
+  'latitude',
+  'longitude',
+  'description_short',
+  'description_long',
+  'principal_message',
+  'vision',
+  'mission',
+  'core_values',
+  'why_choose_us',
+  'principal_name',
+  'principal_qualification',
+  'principal_photo_url',
+  'director_name',
+  'contact_person_name',
+  'contact_person_role',
+  'office_timing',
+  'total_teaching_staff',
+  'total_non_teaching_staff',
+  'class_range',
+  'streams_offered',
+  'subjects_offered',
+  'academic_session',
+  'student_count',
+  'student_teacher_ratio',
+  'examination_pattern',
+  'special_programs',
+  'special_education_support',
+  'admission_open',
+  'admission_start_date',
+  'admission_end_date',
+  'eligibility_criteria',
+  'required_documents',
+  'admission_process',
+  'online_form_link',
+  'admission_fee',
+  'monthly_fee',
+  'annual_charges',
+  'transport_fee',
+  'scholarships',
+  'refund_policy_text',
+  'campus_area',
+  'classroom_count',
+  'smart_classes',
+  'library',
+  'science_labs',
+  'computer_lab',
+  'playground',
+  'indoor_games',
+  'cctv',
+  'drinking_water',
+  'washrooms',
+  'medical_room',
+  'accessibility_ramp',
+  'auditorium',
+  'hostel_facility',
+  'transport_facility',
+  'bus_count',
+  'sports_offered',
+  'activities',
+  'clubs',
+  'annual_events',
+  'security_guard',
+  'fire_safety',
+  'first_aid',
+  'female_staff',
+  'student_pickup_policy',
+  'visitor_entry_policy',
+  'bus_attendant',
+  'academic_achievements',
+  'board_results',
+  'sports_achievements',
+  'awards',
+  'toppers_list',
+  'alumni_achievements',
+  'logo_url',
+  'cover_image_url',
+  'gallery_images',
+  'video_gallery',
+  'brochure_pdf_url',
+  'prospectus_link',
+  'google_rating',
+  'parent_reviews',
+  'testimonials',
+  'media_mentions',
+  'faqs',
+  'terms_conditions',
+  'privacy_policy',
+  'anti_bullying_policy',
+  'code_of_conduct',
+  'mandatory_disclosure',
+] as const;
+
+export async function GET(
+  _req: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
   try {
     const { id } = await params;
+    if (!isValidObjectId(id)) {
+      return NextResponse.json({ error: 'Invalid school ID' }, { status: 400 });
+    }
+
     await dbConnect();
     const school = await School.findById(id);
 
@@ -16,18 +140,22 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     }
 
     return NextResponse.json(school);
-  } catch (error) {
-    return NextResponse.json({ error: (error as Error).message }, { status: 500 });
+  } catch {
+    return NextResponse.json({ error: 'Failed to fetch school' }, { status: 500 });
   }
 }
 
-export async function PUT(req: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function PUT(
+  req: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
   try {
-    const { id } = await params;
-    const session = await getServerSession(authOptions as AuthOptions);
+    const { user, error } = await requireAuth({ checkSuspension: true });
+    if (error) return error;
 
-    if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const { id } = await params;
+    if (!isValidObjectId(id)) {
+      return NextResponse.json({ error: 'Invalid school ID' }, { status: 400 });
     }
 
     await dbConnect();
@@ -37,40 +165,50 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
       return NextResponse.json({ error: 'School not found' }, { status: 404 });
     }
 
-    // Authorization
-    const isOwner = school.owner_user_id === (session.user as { id: string }).id || school.email === session.user?.email;
-    const isAdmin = (session.user as { role?: string })?.role === 'admin';
-
-    if (!isOwner && !isAdmin) {
+    if (
+      !isOwnerOrAdmin(user, {
+        ownerId: school.owner_user_id,
+        ownerEmail: school.email,
+      })
+    ) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 
     const body = await req.json();
+    const isAdmin = user.role === 'admin';
+    const allowedFields = isAdmin
+      ? [...SCHOOL_ALLOWED_FIELDS, 'is_verified', 'is_approved', 'email']
+      : SCHOOL_ALLOWED_FIELDS;
 
-    // Prevent updating critical fields if needed, or allow all for now.
-    // Update slug if name changes
-    if (body.name && body.name !== school.name) {
-      body.slug = slugify(body.name, { lower: true, strict: true }) + '-' + Date.now();
+    const safeUpdate = pickAllowedFields<Record<string, unknown>>(body, allowedFields);
+
+    if (typeof safeUpdate.name === 'string' && safeUpdate.name && safeUpdate.name !== school.name) {
+      safeUpdate.slug = slugify(safeUpdate.name, { lower: true, strict: true }) + '-' + Date.now();
     }
 
-    const updatedSchool = await School.findByIdAndUpdate(id, body, {
-      new: true,
-      runValidators: true,
-    });
+    const updatedSchool = await School.findByIdAndUpdate(
+      id,
+      { $set: safeUpdate },
+      { new: true, runValidators: true }
+    );
 
     return NextResponse.json(updatedSchool);
-  } catch (error) {
-    return NextResponse.json({ error: (error as Error).message }, { status: 500 });
+  } catch {
+    return NextResponse.json({ error: 'Failed to update school' }, { status: 500 });
   }
 }
 
-export async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function DELETE(
+  _req: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
   try {
-    const { id } = await params;
-    const session = await getServerSession(authOptions as AuthOptions);
+    const { user, error } = await requireAuth();
+    if (error) return error;
 
-    if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const { id } = await params;
+    if (!isValidObjectId(id)) {
+      return NextResponse.json({ error: 'Invalid school ID' }, { status: 400 });
     }
 
     await dbConnect();
@@ -80,18 +218,19 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
       return NextResponse.json({ error: 'School not found' }, { status: 404 });
     }
 
-    // Authorization
-    const isOwner = school.owner_user_id === (session.user as { id: string }).id || school.email === session.user?.email;
-    const isAdmin = (session.user as { role?: string })?.role === 'admin';
-
-    if (!isOwner && !isAdmin) {
+    if (
+      !isOwnerOrAdmin(user, {
+        ownerId: school.owner_user_id,
+        ownerEmail: school.email,
+      })
+    ) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 
     await school.deleteOne();
 
     return NextResponse.json({ message: 'School deleted successfully' });
-  } catch (error) {
-    return NextResponse.json({ error: (error as Error).message }, { status: 500 });
+  } catch {
+    return NextResponse.json({ error: 'Failed to delete school' }, { status: 500 });
   }
 }

@@ -1,13 +1,103 @@
 import { NextResponse } from 'next/server';
+import { isValidObjectId } from 'mongoose';
 import dbConnect from '@/lib/dbConnect';
 import Coaching from '@/model/Coaching';
-import { getServerSession, type AuthOptions } from 'next-auth';
-import { authOptions } from '@/lib/auth';
 import slugify from 'slugify';
+import { isOwnerOrAdmin, pickAllowedFields, requireAuth } from '@/lib/security';
 
-export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
+const COACHING_ALLOWED_FIELDS = [
+  'name',
+  'brand_name',
+  'center_name',
+  'description_short',
+  'description_long',
+  'exam_types',
+  'streams',
+  'classes_supported',
+  'courses_offered',
+  'course_categories',
+  'categories',
+  'mode',
+  'medium',
+  'batch_timing',
+  'address_line1',
+  'address_line2',
+  'landmark',
+  'area_locality',
+  'city',
+  'district',
+  'state',
+  'pincode',
+  'country',
+  'latitude',
+  'longitude',
+  'google_maps_url',
+  'phone_primary',
+  'phone_secondary',
+  'whatsapp_number',
+  'website_url',
+  'contact_person_name',
+  'enquiry_link',
+  'contact_visibility',
+  'google_place_id',
+  'google_rating',
+  'google_review_count',
+  'google_category',
+  'google_business_status',
+  'open_now',
+  'working_hours',
+  'popular_times',
+  'google_listing_url',
+  'logo_url',
+  'cover_image_url',
+  'gallery_images',
+  'videos',
+  'brochure_pdf_url',
+  'fee_range_min',
+  'fee_range_max',
+  'course_fees',
+  'currency',
+  'pricing_note',
+  'installment_available',
+  'free_demo_available',
+  'faculty_count',
+  'top_faculties',
+  'teaching_methodology',
+  'doubt_support',
+  'batch_strength_avg',
+  'student_teacher_ratio',
+  'student_count',
+  'non_academic_staff_count',
+  'subject_wise_faculty',
+  'ac_classrooms',
+  'smart_classes',
+  'library',
+  'wifi',
+  'study_room',
+  'hostel_support',
+  'transport_available',
+  'separate_doubt_counter',
+  'cctv',
+  'biometric_attendance',
+  'parking',
+  'top_results',
+  'selection_count_neet',
+  'selection_count_jee',
+  'result_highlights_text',
+  'success_stories',
+  'review_tags',
+] as const;
+
+export async function GET(
+  _req: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
   try {
     const { id } = await params;
+    if (!isValidObjectId(id)) {
+      return NextResponse.json({ error: 'Invalid coaching ID' }, { status: 400 });
+    }
+
     await dbConnect();
     const coaching = await Coaching.findById(id);
 
@@ -16,18 +106,22 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     }
 
     return NextResponse.json(coaching);
-  } catch (error) {
-    return NextResponse.json({ error: (error as Error).message }, { status: 500 });
+  } catch {
+    return NextResponse.json({ error: 'Failed to fetch coaching' }, { status: 500 });
   }
 }
 
-export async function PUT(req: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function PUT(
+  req: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
   try {
-    const { id } = await params;
-    const session = await getServerSession(authOptions as AuthOptions);
+    const { user, error } = await requireAuth({ checkSuspension: true });
+    if (error) return error;
 
-    if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const { id } = await params;
+    if (!isValidObjectId(id)) {
+      return NextResponse.json({ error: 'Invalid coaching ID' }, { status: 400 });
     }
 
     await dbConnect();
@@ -37,34 +131,35 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
       return NextResponse.json({ error: 'Coaching not found' }, { status: 404 });
     }
 
-    // Authorization: Allow Admin or Owner
-    // Assuming 'admin' role or matching owner email/id
-    const isOwner = coaching.email === session.user?.email || coaching.owner_user_id === (session.user as { id: string }).id;
-    const isAdmin = (session.user as { role?: string })?.role === 'admin';
-
-    if (!isOwner && !isAdmin) {
+    if (
+      !isOwnerOrAdmin(user, {
+        ownerId: coaching.owner_user_id,
+        ownerEmail: coaching.email,
+      })
+    ) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 
     const body = await req.json();
+    const isAdmin = user.role === 'admin';
+    const allowedFields = isAdmin
+      ? [...COACHING_ALLOWED_FIELDS, 'is_verified', 'is_approved', 'email']
+      : COACHING_ALLOWED_FIELDS;
 
-    // Prevent updating reviews via this endpoint
-    delete body.platform_reviews;
-    delete body.google_reviews_list;
-    delete body.is_verified; // Prevent verifying themselves
+    const safeUpdate = pickAllowedFields<Record<string, unknown>>(body, allowedFields);
 
-    // Update slug if name changes
-    if (body.name && body.name !== coaching.name) {
-      body.slug = slugify(body.name, { lower: true, strict: true });
+    if (typeof safeUpdate.name === 'string' && safeUpdate.name && safeUpdate.name !== coaching.name) {
+      safeUpdate.slug = slugify(safeUpdate.name, { lower: true, strict: true });
     }
 
-    const updatedCoaching = await Coaching.findByIdAndUpdate(id, body, {
-      new: true,
-      runValidators: true,
-    });
+    const updatedCoaching = await Coaching.findByIdAndUpdate(
+      id,
+      { $set: safeUpdate },
+      { new: true, runValidators: true }
+    );
 
     return NextResponse.json(updatedCoaching);
-  } catch (error) {
-    return NextResponse.json({ error: (error as Error).message }, { status: 500 });
+  } catch {
+    return NextResponse.json({ error: 'Failed to update coaching' }, { status: 500 });
   }
 }

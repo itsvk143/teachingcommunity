@@ -1,13 +1,38 @@
 import { NextResponse } from 'next/server';
+import { isValidObjectId } from 'mongoose';
 import dbConnect from '@/lib/dbConnect';
 import HomeTuition from '@/model/HomeTuition';
-import { getServerSession, type AuthOptions } from "next-auth";
-import { authOptions } from "@/lib/auth";
+import { isOwnerOrAdmin, pickAllowedFields, requireAuth } from '@/lib/security';
 
-export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
+const HOMETUITION_ALLOWED_FIELDS = [
+  'name',
+  'role',
+  'contact',
+  'location',
+  'city',
+  'country',
+  'state',
+  'subject',
+  'classGrade',
+  'budget',
+  'description',
+  'mode',
+  'studentGender',
+  'tuitionType',
+  'tutorGenderPreference',
+] as const;
+
+export async function GET(
+  _req: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
   try {
-    await dbConnect();
     const { id } = await params;
+    if (!isValidObjectId(id)) {
+      return NextResponse.json({ error: 'Invalid post ID' }, { status: 400 });
+    }
+
+    await dbConnect();
     const post = await HomeTuition.findById(id);
 
     if (!post) {
@@ -15,65 +40,81 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     }
 
     return NextResponse.json(post);
-  } catch (error) {
-    return NextResponse.json({ error: (error as Error).message }, { status: 500 });
+  } catch {
+    return NextResponse.json({ error: 'Failed to fetch post' }, { status: 500 });
   }
 }
 
-export async function PUT(req: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function PUT(
+  req: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
   try {
-    await dbConnect();
-    const session = await getServerSession(authOptions as AuthOptions);
-    if (!session || !session.user?.email) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    const { user, error } = await requireAuth({ checkSuspension: true });
+    if (error) return error;
 
     const { id } = await params;
+    if (!isValidObjectId(id)) {
+      return NextResponse.json({ error: 'Invalid post ID' }, { status: 400 });
+    }
+
+    await dbConnect();
     const post = await HomeTuition.findById(id);
 
     if (!post) {
       return NextResponse.json({ error: 'Post not found' }, { status: 404 });
     }
 
-    if (post.userEmail !== session.user.email) {
+    if (!isOwnerOrAdmin(user, { ownerEmail: post.userEmail })) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 
     const body = await req.json();
-    const updatedPost = await HomeTuition.findByIdAndUpdate(id, body, {
-      new: true,
-      runValidators: true,
-    });
+    const safeUpdate = pickAllowedFields<Record<string, unknown>>(
+      body,
+      HOMETUITION_ALLOWED_FIELDS
+    );
+
+    const updatedPost = await HomeTuition.findByIdAndUpdate(
+      id,
+      { $set: safeUpdate },
+      { new: true, runValidators: true }
+    );
 
     return NextResponse.json(updatedPost);
-  } catch (error) {
-    return NextResponse.json({ error: (error as Error).message }, { status: 500 });
+  } catch {
+    return NextResponse.json({ error: 'Failed to update post' }, { status: 500 });
   }
 }
 
-export async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function DELETE(
+  _req: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
   try {
-    await dbConnect();
-    const session = await getServerSession(authOptions as AuthOptions);
-    if (!session || !session.user?.email) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    const { user, error } = await requireAuth();
+    if (error) return error;
 
     const { id } = await params;
+    if (!isValidObjectId(id)) {
+      return NextResponse.json({ error: 'Invalid post ID' }, { status: 400 });
+    }
+
+    await dbConnect();
     const post = await HomeTuition.findById(id);
 
     if (!post) {
       return NextResponse.json({ error: 'Post not found' }, { status: 404 });
     }
 
-    if (post.userEmail !== session.user.email) {
+    if (!isOwnerOrAdmin(user, { ownerEmail: post.userEmail })) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 
     await post.deleteOne();
 
     return NextResponse.json({ message: 'Post deleted successfully' });
-  } catch (error) {
-    return NextResponse.json({ error: (error as Error).message }, { status: 500 });
+  } catch {
+    return NextResponse.json({ error: 'Failed to delete post' }, { status: 500 });
   }
 }

@@ -14,9 +14,36 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+const siteUrl = process.env.NEXTAUTH_URL || "http://localhost:3000";
+
 export const metadata: Metadata = {
-  title: "Teaching Community",
-  description: "Connect with Teachers, Coaching Institutes, and more.",
+  metadataBase: new URL(siteUrl),
+  title: {
+    default: "Teaching Community | India's Education Network",
+    template: "%s | Teaching Community",
+  },
+  description:
+    "Connect with verified Teachers, Non-Teaching Staff, Coaching Institutes, Schools, Job Consultants, and Home Tutors across India.",
+  alternates: {
+    canonical: "/",
+  },
+  openGraph: {
+    title: "Teaching Community | India's Education Network",
+    description:
+      "Connect with verified Teachers, Non-Teaching Staff, Coaching Institutes, Schools, Job Consultants, and Home Tutors across India.",
+    type: "website",
+    siteName: "Teaching Community",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Teaching Community",
+    description:
+      "Connect with verified Teachers, Coaching Institutes, Schools, and Home Tutors.",
+  },
+  robots: {
+    index: true,
+    follow: true,
+  },
 };
 
 export default function RootLayout({

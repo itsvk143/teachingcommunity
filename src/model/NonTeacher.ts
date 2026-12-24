@@ -93,7 +93,7 @@ const NonTeacherSchema = new mongoose.Schema(
     dob: { type: Date },
     dobVisibility: {
       type: String,
-      enum: ['LECTURER', 'HOD', 'BRANCH HEAD', 'CITY HEAD', 'STATE HEAD', 'CLUSTER HEAD'],
+      enum: ['everyone', 'hr_only', 'mask_year'],
       default: 'everyone',
     },
     address: { type: String, trim: true },

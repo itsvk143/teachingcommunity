@@ -14,52 +14,60 @@ const Header = () => {
   const [unreadCount, setUnreadCount] = useState(0);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
-  // Fetch unread messages
   useEffect(() => {
     if (session?.user?.email) {
-      fetch('/api/messages/unread')
-        .then(res => res.json())
-        .then(data => setUnreadCount(data.unread || 0))
-        .catch(err => console.error(err));
+      fetch("/api/messages/unread")
+        .then((res) => res.json())
+        .then((data) => setUnreadCount(data.unread || 0))
+        .catch((err) => console.error(err));
     }
   }, [session]);
 
-  // Close dropdown when clicking outside
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
       if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
         setDropdownOpen(false);
       }
     };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setDropdownOpen(false);
+      }
+    };
     document.addEventListener("mousedown", handleClickOutside);
+    document.addEventListener("keydown", handleKeyDown);
     return () => {
       document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleKeyDown);
     };
   }, []);
 
   return (
     <header className="py-4 bg-white/90 backdrop-blur-md sticky top-0 z-50 border-b border-gray-200 shadow-sm">
       <div className="container mx-auto flex justify-between items-center px-4 md:px-6">
-
         {/* LOGO SECTION */}
-        <Link href="/" className="flex items-center gap-2 group">
+        <Link href="/" className="flex items-center gap-2 group" aria-label="Teaching Community Home">
           <div className="relative w-10 h-10 mr-2">
-            <Image src="/logo.png" alt="TC" fill className="object-contain" />
+            <Image src="/logo.png" alt="Teaching Community Logo" fill sizes="40px" className="object-contain" />
           </div>
-          <h1 className="text-xl xl:text-2xl font-bold text-gray-800 tracking-tight">
+          <span className="text-xl xl:text-2xl font-bold text-gray-800 tracking-tight">
             Teaching<span className="text-blue-600">Community</span>
-          </h1>
+          </span>
         </Link>
 
         {/* RIGHT SIDE: User Actions & Hamburger */}
         <div className="flex items-center gap-4 xl:gap-6">
-
           {/* USER ACTIONS (Desktop) */}
           <div className="hidden sm:flex items-center gap-4">
             {session ? (
               <>
-                <Link href="/inbox" className="relative p-2 text-gray-500 hover:text-blue-600 transition hover:bg-gray-50 rounded-full" title="Inbox">
-                  <Mail className="w-5 h-5" />
+                <Link
+                  href="/inbox"
+                  aria-label={unreadCount > 0 ? `Inbox (${unreadCount} unread)` : "Inbox"}
+                  className="relative p-2 text-gray-500 hover:text-blue-600 transition hover:bg-gray-50 rounded-full"
+                  title="Inbox"
+                >
+                  <Mail className="w-5 h-5" aria-hidden="true" />
                   {unreadCount > 0 && (
                     <span className="absolute top-1 right-1 w-2.5 h-2.5 bg-red-500 rounded-full border-2 border-white"></span>
                   )}
@@ -67,8 +75,12 @@ const Header = () => {
 
                 <div className="relative" ref={dropdownRef}>
                   <button
-                    onClick={() => setDropdownOpen(!dropdownOpen)}
-                    className="flex items-center gap-2 px-3 py-2 rounded-full border border-gray-200 hover:bg-gray-50 transition focus:outline-none"
+                    type="button"
+                    onClick={() => setDropdownOpen((prev) => !prev)}
+                    aria-expanded={dropdownOpen}
+                    aria-haspopup="menu"
+                    aria-label="Account menu"
+                    className="flex items-center gap-2 px-3 py-2 rounded-full border border-gray-200 hover:bg-gray-50 transition focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                   >
                     <div className="w-8 h-8 rounded-full bg-blue-100 flex items-center justify-center text-blue-700 font-bold text-sm">
                       {session.user?.name?.[0]?.toUpperCase() || "U"}
@@ -76,34 +88,52 @@ const Header = () => {
                     <span className="text-sm font-medium text-gray-700 max-w-[100px] truncate hidden md:inline">
                       {session.user?.name}
                     </span>
-                    <ChevronDown className={`w-4 h-4 text-gray-500 transition-transform ${dropdownOpen ? 'rotate-180' : ''}`} />
+                    <ChevronDown
+                      aria-hidden="true"
+                      className={`w-4 h-4 text-gray-500 transition-transform ${dropdownOpen ? "rotate-180" : ""}`}
+                    />
                   </button>
 
-                  {/* DROPDOWN MENU */}
                   {dropdownOpen && (
-                    <div className="absolute right-0 mt-2 w-56 bg-white rounded-xl shadow-lg border border-gray-100 py-1 overflow-hidden animate-in fade-in zoom-in-95 duration-200 origin-top-right">
+                    <div
+                      role="menu"
+                      aria-label="User options"
+                      className="absolute right-0 mt-2 w-56 bg-white rounded-xl shadow-lg border border-gray-100 py-1 overflow-hidden animate-in fade-in zoom-in-95 duration-200 origin-top-right"
+                    >
                       <div className="px-4 py-3 border-b border-gray-100">
                         <p className="text-sm font-semibold text-gray-900 truncate">{session.user?.name}</p>
                         <p className="text-xs text-gray-500 truncate">{session.user?.email}</p>
                       </div>
 
                       <div className="py-1">
-                        {(session.user as { role?: string })?.role === 'admin' && (
-                          <Link href="/admin" className="flex items-center gap-2 px-4 py-2 text-sm text-gray-700 hover:bg-blue-50 hover:text-blue-700">
-                            <Shield className="w-4 h-4" /> Admin Panel
+                        {(session.user as { role?: string })?.role === "admin" && (
+                          <Link
+                            href="/admin"
+                            role="menuitem"
+                            onClick={() => setDropdownOpen(false)}
+                            className="flex items-center gap-2 px-4 py-2 text-sm text-gray-700 hover:bg-blue-50 hover:text-blue-700"
+                          >
+                            <Shield className="w-4 h-4" aria-hidden="true" /> Admin Panel
                           </Link>
                         )}
-                        <Link href="/dashboard" className="flex items-center gap-2 px-4 py-2 text-sm text-gray-700 hover:bg-blue-50 hover:text-blue-700">
-                          <LayoutDashboard className="w-4 h-4" /> Dashboard
+                        <Link
+                          href="/dashboard"
+                          role="menuitem"
+                          onClick={() => setDropdownOpen(false)}
+                          className="flex items-center gap-2 px-4 py-2 text-sm text-gray-700 hover:bg-blue-50 hover:text-blue-700"
+                        >
+                          <LayoutDashboard className="w-4 h-4" aria-hidden="true" /> Dashboard
                         </Link>
                       </div>
 
                       <div className="border-t border-gray-100 py-1">
                         <button
-                          onClick={() => signOut({ callbackUrl: '/' })}
+                          type="button"
+                          role="menuitem"
+                          onClick={() => signOut({ callbackUrl: "/" })}
                           className="w-full flex items-center gap-2 px-4 py-2 text-sm text-red-600 hover:bg-red-50 text-left"
                         >
-                          <LogOut className="w-4 h-4" /> Sign Out
+                          <LogOut className="w-4 h-4" aria-hidden="true" /> Sign Out
                         </button>
                       </div>
                     </div>
@@ -126,7 +156,6 @@ const Header = () => {
             )}
           </div>
 
-          {/* HAMBURGER MENU */}
           <MobileNav />
         </div>
       </div>

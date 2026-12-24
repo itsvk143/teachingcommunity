@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { isValidObjectId } from 'mongoose';
 import dbConnect from '@/lib/dbConnect';
 import Discussion from '@/model/Discussion';
 import { getServerSession, type AuthOptions } from 'next-auth';
@@ -19,6 +20,9 @@ export async function DELETE(
         }
 
         const { id, replyId } = await params;
+        if (!isValidObjectId(id) || !isValidObjectId(replyId)) {
+            return NextResponse.json({ error: 'Invalid ID' }, { status: 400 });
+        }
 
         await dbConnect();
 

@@ -15,6 +15,9 @@ export async function GET(req: Request, props: { params: Promise<{ id: string }>
         const user = session?.user as { role: string; email: string; id: string } | undefined;
 
         const { id: vacancyId } = params;
+        if (!mongoose.isValidObjectId(vacancyId)) {
+            return NextResponse.json({ message: 'Invalid vacancy ID' }, { status: 400 });
+        }
 
         await dbConnect();
 

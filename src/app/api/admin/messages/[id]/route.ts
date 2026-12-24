@@ -1,26 +1,22 @@
 import { NextResponse } from 'next/server';
+import { isValidObjectId } from 'mongoose';
 import dbConnect from '@/lib/dbConnect';
 import Message from '@/model/Message';
-import { getServerSession, type AuthOptions } from 'next-auth';
-import { authOptions } from '@/lib/auth';
+import { requireAdmin } from '@/lib/security';
 
 export async function DELETE(
     req: Request,
     { params }: { params: Promise<{ id: string }> }
 ) {
     try {
-        const session = await getServerSession(authOptions as AuthOptions);
-
-        // Strictly protect this route for Admins only
-        if (!session?.user || (session.user as { role?: string }).role !== 'admin') {
-            return NextResponse.json(
-                { error: 'Unauthorized: Admin access required.' },
-                { status: 403 }
-            );
-        }
+        const { error } = await requireAdmin();
+        if (error) return error;
 
         const unwrappedParams = await params;
         const { id } = unwrappedParams;
+        if (!isValidObjectId(id)) {
+            return NextResponse.json({ error: 'Invalid message ID' }, { status: 400 });
+        }
 
         await dbConnect();
 

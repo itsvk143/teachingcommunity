@@ -26,8 +26,8 @@ const MobileNav = () => {
 
   return (
     <Sheet>
-      <SheetTrigger className="flex justify-center items-center">
-        <Menu className="w-8 h-8 text-blue-600" />
+      <SheetTrigger className="flex justify-center items-center" aria-label="Open navigation menu">
+        <Menu className="w-8 h-8 text-blue-600" aria-hidden="true" />
       </SheetTrigger>
       <SheetContent className="flex flex-col bg-white overflow-y-auto w-[300px] sm:w-[400px]">
         <SheetTitle className="sr-only">Mobile Navigation</SheetTitle>
@@ -35,9 +35,9 @@ const MobileNav = () => {
         {/* Header / Logo */}
         <div className="mt-8 mb-8 text-center">
           <Link href="/">
-            <h1 className="text-2xl font-bold text-gray-800 tracking-tight">
+            <span className="text-2xl font-bold text-gray-800 tracking-tight">
               Teaching<span className="text-blue-600">Community</span>
-            </h1>
+            </span>
           </Link>
         </div>
 

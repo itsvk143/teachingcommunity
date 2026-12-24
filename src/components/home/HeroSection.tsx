@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { motion, AnimatePresence } from "framer-motion";
 import { Briefcase, Users, UserCog, Home as HomeIcon, Info, ChevronRight } from "lucide-react";
 
@@ -26,7 +27,7 @@ const CAROUSEL_ITEMS = [
     },
     {
         id: 4,
-        title: "HOMETUTION",
+        title: "HOME TUITION",
         image: "/hometution.jpg",
         color: "from-orange-600 to-orange-900"
     },
@@ -198,12 +199,13 @@ export default function HeroSection() {
                                     transition={{ duration: 0.7 }}
                                     className="absolute inset-0"
                                 >
-                                    {/* Image */}
-                                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                                    <img
+                                    <Image
                                         src={CAROUSEL_ITEMS[currentSlide].image}
                                         alt={CAROUSEL_ITEMS[currentSlide].title}
-                                        className="w-full h-full object-cover"
+                                        fill
+                                        priority={currentSlide === 0}
+                                        sizes="(max-width: 1024px) 100vw, 50vw"
+                                        className="object-cover"
                                     />
 
                                     {/* Gradient Overlay */}

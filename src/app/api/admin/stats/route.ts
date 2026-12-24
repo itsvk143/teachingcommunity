@@ -6,12 +6,15 @@ import Coaching from '@/model/Coaching';
 import HomeTuition from '@/model/HomeTuition';
 import NonTeacher from '@/model/NonTeacher';
 import Consultant from '@/model/Consultant';
+import { requireAdmin } from '@/lib/security';
 
 export async function GET() {
   try {
+    const { error } = await requireAdmin();
+    if (error) return error;
+
     await dbConnect();
 
-    // Run count queries in parallel for performance
     const [teachersCount, vacanciesCount, coachingCount, homeTuitionCount, nonTeachersCount, consultantsCount] = await Promise.all([
       Teacher.countDocuments({}),
       Vacancy.countDocuments({}),
@@ -29,9 +32,8 @@ export async function GET() {
       nonTeachers: nonTeachersCount,
       consultants: consultantsCount
     });
-
-  } catch (error) {
-    console.error("Error fetching admin stats:", error);
-    return NextResponse.json({ error: "Failed to fetch stats" }, { status: 500 });
+  } catch (err) {
+    console.error('Error fetching admin stats:', err);
+    return NextResponse.json({ error: 'Failed to fetch stats' }, { status: 500 });
   }
 }

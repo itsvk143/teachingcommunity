@@ -1,7 +1,5 @@
 import mongoose from 'mongoose';
 
-const MONGODB_URI = process.env.MONGODB_URI;
-
 /**
  * Global is used here to maintain a cached connection across hot reloads
  * in development. This prevents connections growing exponentially
@@ -16,13 +14,13 @@ if (!cached) {
 }
 
 async function dbConnect() {
-  if (!MONGODB_URI) {
-    if (process.env.NODE_ENV === 'production') {
-      throw new Error('Please define the MONGODB_URI environment variable inside .env.local');
-    }
-  }
+  const connectionString = process.env.MONGODB_URI;
 
-  const connectionString = MONGODB_URI || 'mongodb://localhost:27017/coachingreview';
+  if (!connectionString) {
+    throw new Error(
+      'Database configuration missing: MONGODB_URI environment variable is not defined.'
+    );
+  }
 
   if (cached.conn) {
     return cached.conn;
@@ -33,14 +31,14 @@ async function dbConnect() {
       bufferCommands: false,
     };
 
-    cached.promise = mongoose.connect(connectionString, opts)
-      .then((mongoose) => {
-        console.log('Connected to MongoDB');
-        return mongoose;
+    cached.promise = mongoose
+      .connect(connectionString, opts)
+      .then((mongooseInstance) => {
+        return mongooseInstance;
       })
       .catch((error) => {
-        console.error('MongoDB connection error:', error);
-        throw error;
+        console.error('MongoDB connection error:', (error as Error).message);
+        throw new Error('Database connection failed');
       });
   }
 

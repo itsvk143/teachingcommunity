@@ -1,11 +1,37 @@
 import { NextResponse } from 'next/server';
+import { isValidObjectId } from 'mongoose';
 import dbConnect from '@/lib/dbConnect';
 import Vacancy from '@/model/Vacancy';
-import { isValidObjectId } from 'mongoose';
 import User from '@/model/User';
+import { isOwnerOrAdmin, pickAllowedFields, requireAuth } from '@/lib/security';
+
+const VACANCY_ALLOWED_FIELDS = [
+  'jobTitle',
+  'companyName',
+  'location',
+  'jobType',
+  'numberOfOpenings',
+  'requirements',
+  'selectionProcess',
+  'experience',
+  'stream',
+  'exam',
+  'salaryMin',
+  'salaryMax',
+  'salary',
+  'description',
+  'contactEmail',
+  'contactPhone',
+  'googleFormLink',
+  'country',
+  'state',
+  'city',
+  'subject',
+  'vacancyCategory',
+] as const;
 
 export async function GET(
-  req: Request,
+  _req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
@@ -20,7 +46,11 @@ export async function GET(
 
     await dbConnect();
 
-    const vacancy = await Vacancy.findById(id).populate({ path: 'postedBy', model: User, select: 'name' });
+    const vacancy = await Vacancy.findById(id).populate({
+      path: 'postedBy',
+      model: User,
+      select: 'name',
+    });
 
     if (!vacancy) {
       return NextResponse.json(
@@ -30,10 +60,10 @@ export async function GET(
     }
 
     return NextResponse.json(vacancy);
-  } catch (error) {
-    console.error("Error fetching vacancy:", error);
+  } catch (err) {
+    console.error('Error fetching vacancy:', err);
     return NextResponse.json(
-      { error: 'Failed to fetch vacancy', details: (error as Error).message },
+      { error: 'Failed to fetch vacancy' },
       { status: 500 }
     );
   }
@@ -44,48 +74,94 @@ export async function PUT(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { id } = await params;
-    const body = await req.json();
+    const { user, error } = await requireAuth({ checkSuspension: true });
+    if (error) return error;
 
+    const { id } = await params;
     if (!isValidObjectId(id)) {
       return NextResponse.json({ error: 'Invalid vacancy ID' }, { status: 400 });
     }
 
     await dbConnect();
+    const existingVacancy = await Vacancy.findById(id);
+    if (!existingVacancy) {
+      return NextResponse.json({ error: 'Vacancy not found' }, { status: 404 });
+    }
+
+    if (!isOwnerOrAdmin(user, { ownerId: existingVacancy.postedBy })) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    }
+
+    const body = await req.json();
+    const isAdmin = user.role === 'admin';
+    const allowedFields = isAdmin
+      ? [...VACANCY_ALLOWED_FIELDS, 'isApproved']
+      : VACANCY_ALLOWED_FIELDS;
+
+    const safeUpdate = pickAllowedFields<Record<string, unknown>>(body, allowedFields);
 
     // Validation for India
-    if (body.country === 'India' && (!body.city || !body.state)) {
+    if (safeUpdate.country === 'India' && (!safeUpdate.city || !safeUpdate.state)) {
       return NextResponse.json(
         { error: 'City and State are required for vacancies in India' },
         { status: 400 }
       );
     }
 
-    // Automatically set location if city/state provided, but PRESERVE existing location detail
-    if (body.city && body.state) {
-      const area = body.location || '';
-      if (area && !area.toLowerCase().includes(body.city.toLowerCase())) {
-        body.location = `${area}, ${body.city}, ${body.state}`;
+    if (typeof safeUpdate.city === 'string' && typeof safeUpdate.state === 'string' && safeUpdate.city && safeUpdate.state) {
+      const area = typeof safeUpdate.location === 'string' ? safeUpdate.location : '';
+      if (area && !area.toLowerCase().includes(safeUpdate.city.toLowerCase())) {
+        safeUpdate.location = `${area}, ${safeUpdate.city}, ${safeUpdate.state}`;
       } else if (!area) {
-        body.location = `${body.city}, ${body.state}`;
+        safeUpdate.location = `${safeUpdate.city}, ${safeUpdate.state}`;
       }
     }
 
     const updatedVacancy = await Vacancy.findByIdAndUpdate(
       id,
-      { $set: body },
+      { $set: safeUpdate },
       { new: true, runValidators: true }
     );
 
-    if (!updatedVacancy) {
+    return NextResponse.json(updatedVacancy);
+  } catch (err) {
+    console.error('Error updating vacancy:', err);
+    return NextResponse.json(
+      { error: 'Failed to update vacancy' },
+      { status: 500 }
+    );
+  }
+}
+
+export async function DELETE(
+  _req: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const { user, error } = await requireAuth();
+    if (error) return error;
+
+    const { id } = await params;
+    if (!isValidObjectId(id)) {
+      return NextResponse.json({ error: 'Invalid vacancy ID' }, { status: 400 });
+    }
+
+    await dbConnect();
+    const existingVacancy = await Vacancy.findById(id);
+    if (!existingVacancy) {
       return NextResponse.json({ error: 'Vacancy not found' }, { status: 404 });
     }
 
-    return NextResponse.json(updatedVacancy);
-  } catch (error) {
-    console.error("Error updating vacancy:", error);
+    if (!isOwnerOrAdmin(user, { ownerId: existingVacancy.postedBy })) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    }
+
+    await Vacancy.findByIdAndDelete(id);
+    return NextResponse.json({ success: true, message: 'Vacancy deleted successfully' });
+  } catch (err) {
+    console.error('Error deleting vacancy:', err);
     return NextResponse.json(
-      { error: 'Failed to update vacancy', details: (error as Error).message },
+      { error: 'Failed to delete vacancy' },
       { status: 500 }
     );
   }

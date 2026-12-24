@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { isValidObjectId } from 'mongoose';
 import dbConnect from '@/lib/dbConnect';
 import Message from '@/model/Message';
 import { getServerSession, type AuthOptions } from 'next-auth';
@@ -14,8 +15,12 @@ export async function PATCH(_req: Request, { params }: { params: Promise<{ id: s
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
 
-        await dbConnect();
         const resolvedParams = await params;
+        if (!isValidObjectId(resolvedParams.id)) {
+            return NextResponse.json({ error: 'Invalid message ID' }, { status: 400 });
+        }
+
+        await dbConnect();
 
         // Verify ownership before marking read
         const msg = await Message.findById(resolvedParams.id);
@@ -46,8 +51,12 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
 
-        await dbConnect();
         const resolvedParams = await params;
+        if (!isValidObjectId(resolvedParams.id)) {
+            return NextResponse.json({ error: 'Invalid message ID' }, { status: 400 });
+        }
+
+        await dbConnect();
 
         // Verify ownership before deleting
         const msg = await Message.findById(resolvedParams.id);

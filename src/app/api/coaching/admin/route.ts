@@ -1,22 +1,18 @@
 
 import { NextResponse } from 'next/server';
+import { isValidObjectId } from 'mongoose';
 import dbConnect from '@/lib/dbConnect';
 import Coaching from '@/model/Coaching';
-import { getServerSession, type AuthOptions } from 'next-auth';
-import { authOptions } from '@/lib/auth';
+import { parsePagination, requireAdmin } from '@/lib/security';
 
 export async function GET(req: Request) {
   try {
-    const session = await getServerSession(authOptions as AuthOptions);
-    if (!session || (session.user as { role?: string }).role !== 'admin') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    const { error } = await requireAdmin();
+    if (error) return error;
 
     await dbConnect();
-    const { searchParams } = new URL(req.url); // Extract query params
-    const page = parseInt(searchParams.get('page') || '1');
-    const limit = parseInt(searchParams.get('limit') || '25');
-    const skip = (page - 1) * limit;
+    const { searchParams } = new URL(req.url);
+    const { page, limit, skip } = parsePagination(searchParams);
 
     const [coachings, total] = await Promise.all([
       Coaching.find({}).sort({ createdAt: -1 }).skip(skip).limit(limit),
@@ -34,23 +30,28 @@ export async function GET(req: Request) {
   } catch {
     return NextResponse.json({ error: 'Failed to fetch coachings' }, { status: 500 });
   }
-} // GET
+}
 
 export async function PATCH(req: Request) {
   try {
-    const session = await getServerSession(authOptions as AuthOptions);
-    if (!session || (session.user as { role?: string }).role !== 'admin') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    const { error } = await requireAdmin();
+    if (error) return error;
 
     const { id, isVerified } = await req.json();
+    if (!id || !isValidObjectId(id)) {
+      return NextResponse.json({ error: 'Invalid coaching ID' }, { status: 400 });
+    }
     await dbConnect();
 
     const updated = await Coaching.findByIdAndUpdate(
       id,
-      { is_verified: isVerified }, // Mapping incoming isVerified to schema's is_verified
+      { is_verified: Boolean(isVerified) },
       { new: true }
     );
+
+    if (!updated) {
+      return NextResponse.json({ error: 'Coaching not found' }, { status: 404 });
+    }
 
     return NextResponse.json(updated);
   } catch {
@@ -60,15 +61,19 @@ export async function PATCH(req: Request) {
 
 export async function DELETE(req: Request) {
   try {
-    const session = await getServerSession(authOptions as AuthOptions);
-    if (!session || (session.user as { role?: string }).role !== 'admin') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    const { error } = await requireAdmin();
+    if (error) return error;
 
     const { id } = await req.json();
+    if (!id || !isValidObjectId(id)) {
+      return NextResponse.json({ error: 'Invalid coaching ID' }, { status: 400 });
+    }
     await dbConnect();
 
-    await Coaching.findByIdAndDelete(id);
+    const deleted = await Coaching.findByIdAndDelete(id);
+    if (!deleted) {
+      return NextResponse.json({ error: 'Coaching not found' }, { status: 404 });
+    }
 
     return NextResponse.json({ message: 'Deleted' });
   } catch {

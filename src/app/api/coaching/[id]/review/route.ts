@@ -3,12 +3,16 @@ import dbConnect from '@/lib/dbConnect';
 import Coaching from '@/model/Coaching';
 import { getServerSession, type AuthOptions } from 'next-auth';
 import { authOptions } from '@/lib/auth';
-import mongoose from 'mongoose';
+import mongoose, { isValidObjectId } from 'mongoose';
+import { checkUserSuspension } from '@/lib/security';
 
 // POST: Add a new review
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
+    if (!isValidObjectId(id)) {
+      return NextResponse.json({ error: 'Invalid coaching ID' }, { status: 400 });
+    }
     const session = await getServerSession(authOptions as AuthOptions);
 
     if (!session) {
@@ -16,10 +20,16 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     }
 
     await dbConnect();
-    const { rating, comment } = await req.json();
+    const suspension = await checkUserSuspension((session.user as { id?: string }).id, session.user?.email);
+    if (suspension.suspended) {
+      return NextResponse.json({ error: suspension.message || 'Account suspended' }, { status: 403 });
+    }
 
-    if (!rating || !comment) {
-      return NextResponse.json({ error: 'Rating and comment are required' }, { status: 400 });
+    const { rating, comment } = await req.json();
+    const numRating = Number(rating);
+
+    if (!Number.isFinite(numRating) || numRating < 1 || numRating > 5 || typeof comment !== 'string' || !comment.trim()) {
+      return NextResponse.json({ error: 'Valid rating (1-5) and comment are required' }, { status: 400 });
     }
 
     // Check if user already reviewed
@@ -42,8 +52,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const review = {
       userId: new mongoose.Types.ObjectId((session.user as { id: string }).id),
       userName: session.user?.name,
-      rating,
-      comment,
+      rating: numRating,
+      comment: comment.trim(),
       review_category: reviewCategory,
       createdAt: new Date(),
     };
@@ -78,6 +88,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
+    if (!isValidObjectId(id)) {
+      return NextResponse.json({ error: 'Invalid coaching ID' }, { status: 400 });
+    }
     const session = await getServerSession(authOptions as AuthOptions);
 
     if (!session) {
@@ -85,6 +98,10 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     }
 
     await dbConnect();
+    const suspension = await checkUserSuspension((session.user as { id?: string }).id, session.user?.email);
+    if (suspension.suspended) {
+      return NextResponse.json({ error: suspension.message || 'Account suspended' }, { status: 403 });
+    }
     const coaching = await Coaching.findById(id);
 
     if (!coaching) {
@@ -157,6 +174,9 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
 export async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
+    if (!isValidObjectId(id)) {
+      return NextResponse.json({ error: 'Invalid coaching ID' }, { status: 400 });
+    }
     const session = await getServerSession(authOptions as AuthOptions);
 
     if (!session) {
@@ -180,8 +200,8 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
 
     const { reviewId } = await req.json();
 
-    if (!reviewId) {
-      return NextResponse.json({ error: 'Review ID is required' }, { status: 400 });
+    if (!reviewId || !isValidObjectId(reviewId)) {
+      return NextResponse.json({ error: 'Valid Review ID is required' }, { status: 400 });
     }
 
     // Remove review

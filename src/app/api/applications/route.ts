@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import mongoose from 'mongoose';
 import { getServerSession, type AuthOptions } from 'next-auth';
 import dbConnect from '@/lib/dbConnect';
 import Application from '@/model/Application';
@@ -48,9 +49,9 @@ export async function POST(req: Request) {
 
         const { vacancyId } = await req.json();
 
-        if (!vacancyId) {
+        if (!vacancyId || !mongoose.isValidObjectId(vacancyId)) {
             return NextResponse.json(
-                { message: 'Vacancy ID is required' },
+                { message: 'Valid Vacancy ID is required' },
                 { status: 400 }
             );
         }
