@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useSession } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
 import { Mail, MailOpen, Trash2, ArrowLeft, Send, X, Reply } from 'lucide-react';
@@ -18,6 +18,21 @@ export default function InboxPage() {
     const [replyContent, setReplyContent] = useState('');
     const [sendingReply, setSendingReply] = useState(false);
     const [replyStatus, setReplyStatus] = useState({ type: '', message: '' });
+    const [inboxError, setInboxError] = useState('');
+    const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+    const replyTextareaRef = useRef(null);
+
+    useEffect(() => {
+        if (!isReplying) return;
+        const onKeyDown = (e) => {
+            if (e.key === 'Escape') {
+                setIsReplying(false);
+            }
+        };
+        document.addEventListener('keydown', onKeyDown);
+        setTimeout(() => replyTextareaRef.current?.focus(), 0);
+        return () => document.removeEventListener('keydown', onKeyDown);
+    }, [isReplying]);
 
     useEffect(() => {
         if (status === 'unauthenticated') {
@@ -28,14 +43,17 @@ export default function InboxPage() {
     }, [status, router]);
 
     const fetchMessages = async () => {
+        setInboxError('');
         try {
             const res = await fetch('/api/messages');
             const data = await res.json();
             if (res.ok) {
                 setMessages(data);
+            } else {
+                setInboxError(data?.error || 'Failed to load messages.');
             }
-        } catch (error) {
-            console.error("Failed to fetch messages:", error);
+        } catch {
+            setInboxError('Failed to load messages. Please refresh.');
         } finally {
             setLoading(false);
         }
@@ -43,6 +61,7 @@ export default function InboxPage() {
 
     const handleOpenMessage = async (msg) => {
         setSelectedMessage(msg);
+        setConfirmDeleteId(null);
         if (!msg.read) {
             try {
                 await fetch(`/api/messages/${msg._id}`, { method: 'PATCH' });
@@ -55,19 +74,22 @@ export default function InboxPage() {
     };
 
     const handleDeleteMessage = async (id, e) => {
-        e?.stopPropagation(); // Prevent opening if clicking delete on list
-        if (!confirm('Are you sure you want to delete this message?')) return;
-
+        e?.stopPropagation();
+        setInboxError('');
         try {
             const res = await fetch(`/api/messages/${id}`, { method: 'DELETE' });
             if (res.ok) {
                 setMessages(messages.filter(m => m._id !== id));
+                setConfirmDeleteId(null);
                 if (selectedMessage?._id === id) {
                     setSelectedMessage(null);
                 }
+            } else {
+                const data = await res.json().catch(() => null);
+                setInboxError(data?.error || 'Failed to delete message.');
             }
-        } catch (error) {
-            console.error("Failed to delete message:", error);
+        } catch {
+            setInboxError('Failed to delete message.');
         }
     };
 
@@ -132,15 +154,21 @@ export default function InboxPage() {
         <div className="min-h-screen bg-gray-50 font-sans">
             <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
 
-                <div className="flex items-center gap-4 mb-8">
-                    <Link href="/dashboard" className="p-2 border border-gray-200 rounded-lg hover:bg-gray-100 transition-colors bg-white">
-                        <ArrowLeft className="w-5 h-5 text-gray-600" />
+                <div className="flex items-center gap-4 mb-6">
+                    <Link href="/dashboard" aria-label="Back to dashboard" className="p-2 border border-gray-200 rounded-lg hover:bg-gray-100 transition-colors bg-white">
+                        <ArrowLeft className="w-5 h-5 text-gray-600" aria-hidden="true" />
                     </Link>
                     <div>
                         <h1 className="text-3xl font-extrabold text-gray-900">Your Inbox</h1>
-                        <p className="text-gray-500 mt-1">Review messages and job offers from institutions.</p>
+                        <p className="text-gray-600 mt-1">Review messages and job offers from institutions.</p>
                     </div>
                 </div>
+
+                {inboxError && (
+                    <div role="alert" className="mb-6 bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-xl text-sm font-medium">
+                        {inboxError}
+                    </div>
+                )}
 
                 <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden min-h-[600px] flex flex-col md:flex-row">
 
@@ -157,33 +185,35 @@ export default function InboxPage() {
                                     <p>Your inbox is empty.</p>
                                 </div>
                             ) : (
-                                <ul className="divide-y divide-gray-50">
+                                <ul className="divide-y divide-gray-50" aria-label="Inbox messages">
                                     {messages.map((msg) => (
-                                        <li
-                                            key={msg._id}
-                                            onClick={() => handleOpenMessage(msg)}
-                                            className={`p-4 cursor-pointer hover:bg-blue-50/50 transition-colors flex items-start gap-3 ${selectedMessage?._id === msg._id ? 'bg-blue-50 border-l-4 border-blue-600' : 'border-l-4 border-transparent'} ${!msg.read ? 'bg-white' : 'bg-gray-50/30'}`}
-                                        >
-                                            <div className="mt-1">
-                                                {!msg.read ? (
-                                                    <div className="w-2 h-2 rounded-full bg-blue-600 mt-1.5" title="Unread"></div>
-                                                ) : (
-                                                    <MailOpen className="w-4 h-4 text-gray-400 mt-0.5" />
-                                                )}
-                                            </div>
-                                            <div className="flex-1 min-w-0">
-                                                <div className="flex justify-between items-baseline mb-1">
-                                                    <p className={`text-sm truncate pr-2 ${!msg.read ? 'font-bold text-gray-900' : 'font-medium text-gray-700'}`}>
-                                                        {msg.senderName}
-                                                    </p>
-                                                    <span className="text-[10px] text-gray-400 whitespace-nowrap">
-                                                        {new Date(msg.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
-                                                    </span>
+                                        <li key={msg._id}>
+                                            <button
+                                                type="button"
+                                                onClick={() => handleOpenMessage(msg)}
+                                                className={`w-full text-left p-4 cursor-pointer hover:bg-blue-50/50 transition-colors flex items-start gap-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 ${selectedMessage?._id === msg._id ? 'bg-blue-50 border-l-4 border-blue-600' : 'border-l-4 border-transparent'} ${!msg.read ? 'bg-white' : 'bg-gray-50/30'}`}
+                                            >
+                                                <div className="mt-1">
+                                                    {!msg.read ? (
+                                                        <div className="w-2 h-2 rounded-full bg-blue-600 mt-1.5" title="Unread"></div>
+                                                    ) : (
+                                                        <MailOpen className="w-4 h-4 text-gray-500 mt-0.5" aria-hidden="true" />
+                                                    )}
                                                 </div>
-                                                <p className={`text-sm truncate ${!msg.read ? 'font-semibold text-gray-800' : 'text-gray-500'}`}>
-                                                    {msg.subject}
-                                                </p>
-                                            </div>
+                                                <div className="flex-1 min-w-0">
+                                                    <div className="flex justify-between items-baseline mb-1">
+                                                        <p className={`text-sm truncate pr-2 ${!msg.read ? 'font-bold text-gray-900' : 'font-medium text-gray-700'}`}>
+                                                            {msg.senderName}
+                                                        </p>
+                                                        <span className="text-[11px] text-gray-500 whitespace-nowrap">
+                                                            {new Date(msg.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
+                                                        </span>
+                                                    </div>
+                                                    <p className={`text-sm truncate ${!msg.read ? 'font-semibold text-gray-800' : 'text-gray-600'}`}>
+                                                        {msg.subject}
+                                                    </p>
+                                                </div>
+                                            </button>
                                         </li>
                                     ))}
                                 </ul>
@@ -196,14 +226,14 @@ export default function InboxPage() {
                         {selectedMessage ? (
                             <div className="flex flex-col h-full animate-in fade-in duration-300">
                                 {/* Header for View */}
-                                <div className="p-6 border-b border-gray-100 flex justify-between items-start">
-                                    <div className="flex gap-4">
-                                        <button className="md:hidden p-2 -ml-2 hover:bg-gray-100 rounded-lg text-gray-500" onClick={() => setSelectedMessage(null)}>
-                                            <ArrowLeft className="w-5 h-5" />
+                                <div className="p-6 border-b border-gray-100 flex flex-wrap justify-between items-start gap-3">
+                                    <div className="flex gap-4 min-w-0">
+                                        <button type="button" aria-label="Back to messages list" className="md:hidden p-2 -ml-2 hover:bg-gray-100 rounded-lg text-gray-600" onClick={() => setSelectedMessage(null)}>
+                                            <ArrowLeft className="w-5 h-5" aria-hidden="true" />
                                         </button>
-                                        <div>
-                                            <h2 className="text-2xl font-bold text-gray-900 mb-2">{selectedMessage.subject}</h2>
-                                            <div className="flex items-center gap-2 text-sm text-gray-600">
+                                        <div className="min-w-0">
+                                            <h2 className="text-2xl font-bold text-gray-900 mb-2 break-words">{selectedMessage.subject}</h2>
+                                            <div className="flex flex-wrap items-center gap-2 text-sm text-gray-600">
                                                 <span className="font-semibold px-2 flex items-center gap-1.5 py-1 bg-gray-100 rounded-md">
                                                     <Building2Icon role={selectedMessage.senderRole} />
                                                     {selectedMessage.senderName}
@@ -214,27 +244,50 @@ export default function InboxPage() {
                                         </div>
                                     </div>
 
-                                    <div className="flex gap-2">
+                                    <div className="flex flex-wrap items-center gap-2">
                                         {/* Reply Button */}
                                         <button
+                                            type="button"
                                             onClick={() => {
                                                 setIsReplying(true);
                                                 setReplyStatus({ type: '', message: '' });
                                                 setReplyContent('');
                                             }}
-                                            className="p-2 text-blue-600 hover:bg-blue-50 rounded-lg transition-colors flex items-center gap-2 text-sm font-medium"
+                                            className="p-2 text-blue-700 hover:bg-blue-50 rounded-lg transition-colors flex items-center gap-2 text-sm font-medium"
                                             title="Reply to Message"
+                                            aria-label="Reply to Message"
                                         >
-                                            <Reply className="w-4 h-4" /> <span className="hidden sm:inline">Reply</span>
+                                            <Reply className="w-4 h-4" aria-hidden="true" /> <span className="hidden sm:inline">Reply</span>
                                         </button>
                                         {/* Delete Button */}
-                                        <button
-                                            onClick={(e) => handleDeleteMessage(selectedMessage._id, e)}
-                                            className="p-2 text-red-500 hover:bg-red-50 rounded-lg transition-colors flex items-center gap-2 text-sm font-medium"
-                                            title="Delete Message"
-                                        >
-                                            <Trash2 className="w-4 h-4" /> <span className="hidden sm:inline">Delete</span>
-                                        </button>
+                                        {confirmDeleteId === selectedMessage._id ? (
+                                            <div className="flex items-center gap-1.5">
+                                                <button
+                                                    type="button"
+                                                    onClick={(e) => handleDeleteMessage(selectedMessage._id, e)}
+                                                    className="px-3 py-1.5 bg-red-600 text-white hover:bg-red-700 rounded-lg text-xs font-semibold"
+                                                >
+                                                    Confirm Delete
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setConfirmDeleteId(null)}
+                                                    className="px-2 py-1.5 text-gray-600 hover:bg-gray-100 rounded-lg text-xs font-medium"
+                                                >
+                                                    Cancel
+                                                </button>
+                                            </div>
+                                        ) : (
+                                            <button
+                                                type="button"
+                                                onClick={() => setConfirmDeleteId(selectedMessage._id)}
+                                                className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition-colors flex items-center gap-2 text-sm font-medium"
+                                                title="Delete Message"
+                                                aria-label="Delete Message"
+                                            >
+                                                <Trash2 className="w-4 h-4" aria-hidden="true" /> <span className="hidden sm:inline">Delete</span>
+                                            </button>
+                                        )}
                                     </div>
                                 </div>
 
@@ -261,22 +314,29 @@ export default function InboxPage() {
 
             {/* Reply Modal */}
             {isReplying && selectedMessage && (
-                <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+                <div
+                    role="dialog"
+                    aria-modal="true"
+                    aria-labelledby="inbox-reply-modal-title"
+                    className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4 z-50"
+                >
                     <div className="bg-white rounded-2xl p-6 md:p-8 max-w-2xl w-full shadow-2xl relative animate-in fade-in zoom-in-95 duration-200">
                         <button
+                            type="button"
                             onClick={() => setIsReplying(false)}
-                            className="absolute right-4 top-4 p-2 text-gray-400 hover:bg-gray-100 rounded-full transition-colors"
+                            aria-label="Close reply dialog"
+                            className="absolute right-4 top-4 p-2 text-gray-500 hover:bg-gray-100 rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                         >
-                            <X className="w-5 h-5" />
+                            <X className="w-5 h-5" aria-hidden="true" />
                         </button>
 
-                        <h2 className="text-2xl font-bold text-gray-900 mb-6 flex items-center gap-2">
-                            <Reply className="text-blue-600 w-6 h-6" />
+                        <h2 id="inbox-reply-modal-title" className="text-2xl font-bold text-gray-900 mb-6 flex items-center gap-2 pr-8">
+                            <Reply className="text-blue-600 w-6 h-6" aria-hidden="true" />
                             Reply to {selectedMessage.senderName}
                         </h2>
 
                         {replyStatus.message && (
-                            <div className={`p-4 rounded-lg mb-6 ${replyStatus.type === 'success' ? 'bg-green-50 text-green-800 border border-green-200' : 'bg-red-50 text-red-800 border border-red-200'}`}>
+                            <div role={replyStatus.type === 'error' ? 'alert' : 'status'} className={`p-4 rounded-lg mb-6 ${replyStatus.type === 'success' ? 'bg-green-50 text-green-800 border border-green-200' : 'bg-red-50 text-red-800 border border-red-200'}`}>
                                 {replyStatus.message}
                             </div>
                         )}
@@ -284,26 +344,30 @@ export default function InboxPage() {
                         <form onSubmit={handleSendReply}>
                             <div className="space-y-4">
                                 <div>
-                                    <label className="block text-sm font-medium text-gray-700 mb-1">Replying To</label>
+                                    <label htmlFor="inbox-reply-to" className="block text-sm font-medium text-gray-700 mb-1">Replying To</label>
                                     <input
+                                        id="inbox-reply-to"
                                         type="text"
-                                        className="w-full px-4 py-3 rounded-lg border border-gray-200 bg-gray-50 text-gray-500 font-medium"
+                                        className="w-full px-4 py-3 rounded-lg border border-gray-200 bg-gray-50 text-gray-600 font-medium"
                                         value={selectedMessage.senderEmail || 'Unknown Email'}
                                         disabled
                                     />
                                 </div>
                                 <div>
-                                    <label className="block text-sm font-medium text-gray-700 mb-1">Subject</label>
+                                    <label htmlFor="inbox-reply-subject" className="block text-sm font-medium text-gray-700 mb-1">Subject</label>
                                     <input
+                                        id="inbox-reply-subject"
                                         type="text"
-                                        className="w-full px-4 py-3 rounded-lg border border-gray-200 bg-gray-50 text-gray-500 font-medium"
+                                        className="w-full px-4 py-3 rounded-lg border border-gray-200 bg-gray-50 text-gray-600 font-medium"
                                         value={selectedMessage.subject.startsWith('Re:') ? selectedMessage.subject : `Re: ${selectedMessage.subject}`}
                                         disabled
                                     />
                                 </div>
                                 <div>
-                                    <label className="block text-sm font-medium text-gray-700 mb-1">Your Message</label>
+                                    <label htmlFor="inbox-reply-content" className="block text-sm font-medium text-gray-700 mb-1">Your Message</label>
                                     <textarea
+                                        id="inbox-reply-content"
+                                        ref={replyTextareaRef}
                                         required
                                         rows={6}
                                         className="w-full px-4 py-3 rounded-lg border border-gray-200 focus:ring-2 focus:ring-blue-600 focus:border-transparent transition-all resize-y min-h-[150px]"

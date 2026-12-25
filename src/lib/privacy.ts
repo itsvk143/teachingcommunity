@@ -356,6 +356,11 @@ function sanitizeReviewsList(reviews: unknown, viewer: ViewerAccess): unknown[] 
   return reviews.map((rev) => {
     const r = rev as Record<string, unknown>;
     const isAuthor = Boolean(viewer.user?.id && r.userId && String(r.userId) === String(viewer.user.id));
+    const replyObj = r.reply as { text?: unknown } | undefined;
+    const sanitizedReply =
+      replyObj && typeof replyObj.text === 'string' && replyObj.text.trim()
+        ? r.reply
+        : undefined;
     return {
       _id: r._id,
       userName: r.userName,
@@ -363,7 +368,7 @@ function sanitizeReviewsList(reviews: unknown, viewer: ViewerAccess): unknown[] 
       comment: r.comment,
       review_category: r.review_category,
       createdAt: r.createdAt,
-      reply: r.reply,
+      ...(sanitizedReply ? { reply: sanitizedReply } : {}),
       ...(isAuthor || viewer.isAdmin ? { userId: r.userId } : {}),
     };
   });

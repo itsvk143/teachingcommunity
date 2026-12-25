@@ -20,34 +20,50 @@ import { checkEndpointRateLimit, getClientIp } from '@/lib/privacy';
 export async function GET() {
     try {
         const session = await getServerSession(authOptions as AuthOptions);
-        if (!session?.user) {
+        const sessionUser = session?.user as { id?: string; email?: string | null } | undefined;
+        const rawEmail = typeof sessionUser?.email === 'string' ? sessionUser.email.trim() : '';
+        const normalizedEmail = rawEmail.toLowerCase();
+
+        if (!sessionUser || !normalizedEmail) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
 
         await dbConnect();
+        const suspension = await checkUserSuspension(sessionUser.id, normalizedEmail);
+        if (suspension.suspended) {
+            return NextResponse.json(
+                { error: suspension.message || 'Your account is suspended from accessing messages.' },
+                { status: 403 }
+            );
+        }
 
-        // Fetch messages where the receiver is the currently logged-in user
-        // We use populate('senderId', 'email') as a fallback for legacy messages that don't have senderEmail natively
-        const messages = await Message.find({ receiverEmail: session.user.email })
+        // Indexed lookup honoring both canonical lowercase and any unnormalized session casing
+        const emailFilter = rawEmail === normalizedEmail
+            ? normalizedEmail
+            : { $in: [normalizedEmail, rawEmail] };
+
+        const messages = await Message.find({ receiverEmail: emailFilter })
             .sort({ createdAt: -1 })
+            .limit(100)
             .populate('senderId', 'email')
             .lean();
 
-        // Map the results to ensure senderEmail is attached even for legacy messages and remove senderId object for clean JSON
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const formattedMessages = messages.map((msg: any) => {
-            const legacyEmail = msg.senderId?.email;
+            const legacyEmail = typeof msg.senderId?.email === 'string'
+                ? msg.senderId.email.trim().toLowerCase()
+                : undefined;
 
             return {
                 ...msg,
-                senderId: msg.senderId?._id || msg.senderId, // Keep it as an ID string/ObjectId
-                senderEmail: msg.senderEmail || legacyEmail || 'unknown@example.com'
+                senderId: msg.senderId?._id || msg.senderId,
+                senderEmail: (msg.senderEmail || legacyEmail || 'unknown@example.com').trim().toLowerCase()
             };
         });
 
         return NextResponse.json(formattedMessages);
     } catch (error) {
-        console.error("Error fetching messages:", error);
+        console.error("Error fetching messages:", (error as Error).message);
         return NextResponse.json(
             { error: 'Failed to fetch messages' },
             { status: 500 }

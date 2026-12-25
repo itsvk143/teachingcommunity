@@ -54,17 +54,20 @@ export default function Dashboard() {
   const [homeTuitions, setHomeTuitions] = useState([]);
   const [userVacancies, setUserVacancies] = useState([]);
   const [userApplications, setUserApplications] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [loadErrors, setLoadErrors] = useState([]);
+  const [profilesLoading, setProfilesLoading] = useState(true);
+  const [activityLoading, setActivityLoading] = useState(true);
+  const [sessionSlow, setSessionSlow] = useState(false);
+  const [profilesError, setProfilesError] = useState("");
+  const [activityError, setActivityError] = useState("");
   const [sessionError, setSessionError] = useState("");
   const [roleSyncNotice, setRoleSyncNotice] = useState("");
-  const [retryTick, setRetryTick] = useState(0);
+  const [retryProfilesTick, setRetryProfilesTick] = useState(0);
+  const [retryActivityTick, setRetryActivityTick] = useState(0);
 
   const userEmail = session?.user?.email || "";
   const userId = session?.user?.id || "";
-  const userRole = session?.user?.role || "";
 
-  const fetchWithTimeout = useCallback(async (url, parentSignal, timeoutMs = 10000, fetchOptions = {}) => {
+  const fetchWithTimeout = useCallback(async (url, parentSignal, timeoutMs = 8000, fetchOptions = {}) => {
     const timeoutController = new AbortController();
     const timer = setTimeout(() => timeoutController.abort(new Error("Request timed out")), timeoutMs);
     const onParentAbort = () => timeoutController.abort(parentSignal?.reason);
@@ -105,150 +108,137 @@ export default function Dashboard() {
     }
   }, []);
 
+  // Guard against stuck NextAuth session loading on degraded connections
+  useEffect(() => {
+    if (status !== "loading") {
+      setSessionSlow(false);
+      return;
+    }
+    const timer = setTimeout(() => setSessionSlow(true), 6000);
+    return () => clearTimeout(timer);
+  }, [status]);
+
   // Redirect unauthenticated visitors safely inside useEffect
   useEffect(() => {
     if (status === "unauthenticated") {
-      setLoading(false);
+      setProfilesLoading(false);
+      setActivityLoading(false);
       router.replace("/login");
     }
   }, [status, router]);
 
-  // Fetch profiles cleanly with per-request timeouts, partial failure isolation, and abort cleanup
+  // Critical Path 1: Consolidated Profile fetch (1 auth check, 1 DB connection, non-blocking)
   useEffect(() => {
     if (status !== "authenticated") {
-      if (status !== "loading") setLoading(false);
+      if (status !== "loading") setProfilesLoading(false);
       return;
     }
 
     if (!userEmail) {
       setSessionError("Your session is missing an email address. Please sign in again.");
-      setLoading(false);
+      setProfilesLoading(false);
       return;
     }
 
     const controller = new AbortController();
     let active = true;
 
-    const fetchAllProfiles = async () => {
-      setLoading(true);
-      setLoadErrors([]);
+    const loadProfiles = async () => {
+      setProfilesLoading(true);
+      setProfilesError("");
       setSessionError("");
 
-      const encodedEmail = encodeURIComponent(userEmail);
-      const encodedId = userId ? encodeURIComponent(userId) : "";
-
-      const requests = [
-        { key: "Teacher profile", url: `/api/teachers?email=${encodedEmail}` },
-        { key: "Staff profile", url: `/api/non-teachers?email=${encodedEmail}` },
-        {
-          key: "Coaching profile",
-          url: encodedId ? `/api/coaching?email=${encodedEmail}&ownerId=${encodedId}` : `/api/coaching?email=${encodedEmail}`,
-        },
-        { key: "School profile", url: `/api/schools?email=${encodedEmail}` },
-        { key: "Parent profile", url: `/api/parents?email=${encodedEmail}` },
-        { key: "Student profile", url: `/api/students?email=${encodedEmail}` },
-        {
-          key: "Consultant profile",
-          url: encodedId ? `/api/consultants?ownerId=${encodedId}` : `/api/consultants?email=${encodedEmail}`,
-        },
-        { key: "Home tuitions", url: `/api/hometuition?email=${encodedEmail}` },
-        {
-          key: "Job posts",
-          url: encodedId ? `/api/vacancies?postedBy=${encodedId}` : null,
-        },
-        { key: "Applications", url: `/api/applications` },
-      ];
-
       try {
-        const settled = await Promise.allSettled(
-          requests.map((req) =>
-            req.url ? fetchWithTimeout(req.url, controller.signal) : Promise.resolve([])
-          )
-        );
-
+        const data = await fetchWithTimeout("/api/dashboard?section=profiles", controller.signal, 8000);
         if (!active || controller.signal.aborted) return;
 
-        const errors = [];
-        let unauthorizedCount = 0;
+        setTeacherProfile(data?.teacherProfile || null);
+        setNonTeacherProfile(data?.nonTeacherProfile || null);
+        setCoachingProfile(data?.coachingProfile || null);
+        setSchoolProfile(data?.schoolProfile || null);
+        setParentProfile(data?.parentProfile || null);
+        setStudentProfile(data?.studentProfile || null);
+        setConsultantProfile(data?.consultantProfile || null);
 
-        const getValue = (idx, fallback = null) => {
-          const item = settled[idx];
-          if (item.status === "fulfilled") return item.value;
-          const reason = item.reason;
-          if (reason?.name === "AbortError" && controller.signal.aborted) return fallback;
-          if (reason?.status === 401) unauthorizedCount++;
-          console.error(`Dashboard fetch failed (${requests[idx].key}):`, reason);
-          errors.push({ key: requests[idx].key, message: reason?.message || "Failed to load", status: reason?.status });
-          return fallback;
-        };
-
-        const teacherData = getValue(0);
-        const nonTeacherData = getValue(1);
-        const coachingData = getValue(2);
-        const schoolData = getValue(3);
-        const parentData = getValue(4);
-        const studentData = getValue(5);
-        const consultantData = getValue(6);
-        const htData = getValue(7, []);
-        const vacData = getValue(8, []);
-        const appData = getValue(9, []);
-
-        setTeacherProfile(teacherData?.teachers?.length > 0 ? teacherData.teachers[0] : null);
-        setNonTeacherProfile(nonTeacherData?.staff?.length > 0 ? nonTeacherData.staff[0] : null);
-        setCoachingProfile(Array.isArray(coachingData) && coachingData.length > 0 ? coachingData[0] : null);
-        setSchoolProfile(schoolData?.schools?.length > 0 ? schoolData.schools[0] : null);
-        setParentProfile(parentData && !parentData.error ? parentData : null);
-        setStudentProfile(studentData && !studentData.error ? studentData : null);
-        setConsultantProfile(Array.isArray(consultantData) && consultantData.length > 0 ? consultantData[0] : null);
-        setHomeTuitions(Array.isArray(htData) ? htData : []);
-        setUserVacancies(Array.isArray(vacData) ? vacData : []);
-        setUserApplications(Array.isArray(appData) ? appData : []);
-
-        if (unauthorizedCount > 0 && unauthorizedCount === errors.length) {
-          setSessionError("Your session has expired or is unauthorized. Please sign in again.");
-        }
-        setLoadErrors(errors);
-
-        const hasSpecializedProfile =
-          teacherData?.teachers?.length > 0 ||
-          nonTeacherData?.staff?.length > 0 ||
-          (Array.isArray(coachingData) && coachingData.length > 0) ||
-          schoolData?.schools?.length > 0 ||
-          (Array.isArray(consultantData) && consultantData.length > 0);
-
-        if (userRole === "user" && hasSpecializedProfile) {
-          fetchWithTimeout("/api/user/sync-role", controller.signal, 8000, { method: "POST" })
+        if (data?.roleSync?.needsSync && data?.roleSync?.role) {
+          fetchWithTimeout('/api/user/sync-role', controller.signal, 8000, { method: 'POST' })
             .then((syncData) => {
-              if (active && syncData?.synced) {
+              if (!active || controller.signal.aborted) return;
+              if (syncData?.synced && syncData?.role) {
                 setRoleSyncNotice(
                   `Your account has been upgraded to ${syncData.role}. Please sign out and sign back in to access restricted features like Vacancies.`
                 );
               }
             })
-            .catch((err) => {
-              if (err?.name !== "AbortError") {
-                console.error("Role sync failed:", err);
-              }
-            });
+            .catch(() => {});
         }
       } catch (err) {
         if (!active || err?.name === "AbortError") return;
-        console.error("Failed to fetch profiles", err);
-        setLoadErrors([{ key: "Dashboard", message: err?.message || "Failed to load dashboard data" }]);
+        console.error("Dashboard profiles fetch failed:", err);
+        if (err?.status === 401 || err?.status === 403) {
+          setSessionError(err?.message || "Your session has expired or is restricted. Please sign in again.");
+        } else {
+          setProfilesError(err?.message || "Failed to load your profile summary.");
+        }
       } finally {
         if (active) {
-          setLoading(false);
+          setProfilesLoading(false);
         }
       }
     };
 
-    fetchAllProfiles();
+    loadProfiles();
 
     return () => {
       active = false;
       controller.abort();
     };
-  }, [status, userEmail, userId, userRole, retryTick, fetchWithTimeout]);
+  }, [status, userEmail, userId, retryProfilesTick, fetchWithTimeout]);
+
+  // Parallel Non-Blocking Path 2: Tuitions, Posted Vacancies, Applications
+  useEffect(() => {
+    if (status !== "authenticated") {
+      if (status !== "loading") setActivityLoading(false);
+      return;
+    }
+
+    if (!userEmail) {
+      setActivityLoading(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    let active = true;
+
+    const loadActivity = async () => {
+      setActivityLoading(true);
+      setActivityError("");
+
+      try {
+        const data = await fetchWithTimeout("/api/dashboard?section=activity", controller.signal, 8000);
+        if (!active || controller.signal.aborted) return;
+
+        setHomeTuitions(Array.isArray(data?.homeTuitions) ? data.homeTuitions : []);
+        setUserVacancies(Array.isArray(data?.userVacancies) ? data.userVacancies : []);
+        setUserApplications(Array.isArray(data?.userApplications) ? data.userApplications : []);
+      } catch (err) {
+        if (!active || err?.name === "AbortError") return;
+        console.error("Dashboard activity fetch failed:", err);
+        setActivityError(err?.message || "Failed to load tuitions, vacancies, or applications.");
+      } finally {
+        if (active) {
+          setActivityLoading(false);
+        }
+      }
+    };
+
+    loadActivity();
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [status, userEmail, userId, retryActivityTick, fetchWithTimeout]);
 
   const handleLogout = async () => {
     await signOut({ callbackUrl: "/login" }); // Redirect user to login after logout
@@ -268,12 +258,47 @@ export default function Dashboard() {
     }
   };
 
-  if (status === "loading" || (status === "authenticated" && loading)) {
+  if (status === "loading") {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50">
-        <div className="flex flex-col items-center">
-          <div className="animate-spin rounded-full h-10 w-10 border-t-2 border-b-2 border-indigo-600 mb-4"></div>
-          <p className="text-gray-500 font-medium">Loading your dashboard...</p>
+      <div className="min-h-screen bg-gray-50/50 py-8 px-4 sm:px-6 lg:px-8 font-sans">
+        <div className="max-w-7xl mx-auto space-y-8">
+          <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 flex items-center justify-between animate-pulse">
+            <div className="flex items-center gap-4">
+              <div className="w-12 h-12 rounded-full bg-gray-200" />
+              <div className="space-y-2">
+                <div className="h-5 w-48 bg-gray-200 rounded" />
+                <div className="h-3.5 w-36 bg-gray-100 rounded" />
+              </div>
+            </div>
+            <div className="h-9 w-24 bg-gray-100 rounded-xl" />
+          </div>
+
+          {sessionSlow && (
+            <div role="alert" className="bg-amber-50 border border-amber-200 text-amber-900 px-5 py-4 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <span className="text-sm font-medium">Session verification is taking longer than expected.</span>
+              <div className="flex gap-2">
+                <button type="button" onClick={() => window.location.reload()} className="px-3.5 py-1.5 rounded-lg bg-white border border-amber-300 text-xs font-semibold hover:bg-amber-100">
+                  Reload
+                </button>
+                <button type="button" onClick={() => router.replace("/login")} className="px-3.5 py-1.5 rounded-lg bg-amber-600 text-white text-xs font-semibold hover:bg-amber-700">
+                  Sign In
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+            <div className="lg:col-span-2 bg-white p-6 rounded-2xl border border-gray-100 shadow-sm space-y-4 animate-pulse">
+              <div className="h-6 w-40 bg-gray-200 rounded" />
+              <div className="h-28 bg-gray-100 rounded-xl" />
+              <div className="h-28 bg-gray-100 rounded-xl" />
+            </div>
+            <div className="bg-white p-6 rounded-2xl border border-gray-100 shadow-sm space-y-4 animate-pulse">
+              <div className="h-6 w-32 bg-gray-200 rounded" />
+              <div className="h-20 bg-gray-100 rounded-xl" />
+              <div className="h-20 bg-gray-100 rounded-xl" />
+            </div>
+          </div>
         </div>
       </div>
     );
@@ -287,20 +312,33 @@ export default function Dashboard() {
     );
   }
 
-  const hasAnyProfile = teacherProfile || nonTeacherProfile || coachingProfile || schoolProfile || parentProfile || studentProfile || consultantProfile;
+  const hasAnyProfile = Boolean(
+    teacherProfile || nonTeacherProfile || coachingProfile || schoolProfile || parentProfile || studentProfile || consultantProfile
+  );
 
   const isParentOrStudent = !!parentProfile || !!studentProfile;
   const showHomeTuitions = isParentOrStudent || homeTuitions.length > 0;
+  const showVacanciesCard =
+    userVacancies.length > 0 ||
+    session.user.role === 'coaching' ||
+    session.user.role === 'school' ||
+    session.user.role === 'hr' ||
+    session.user.role === 'consultant' ||
+    coachingProfile ||
+    schoolProfile ||
+    consultantProfile;
+  const showApplicationsCard = userApplications.length > 0 || teacherProfile || nonTeacherProfile;
+  const hasSecondaryCards = Boolean(showHomeTuitions || showVacanciesCard || showApplicationsCard || activityLoading);
 
   return (
     <div className="min-h-screen bg-gray-50/50 py-8 px-4 sm:px-6 lg:px-8 font-sans">
       <div className="max-w-7xl mx-auto space-y-8">
 
-        {/* TOP BAR: Welcome & Account */}
+        {/* TOP BAR: Immediate Interactive Header */}
         <div className="flex flex-col md:flex-row justify-between items-center bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
           <div className="flex items-center gap-4 mb-4 md:mb-0">
             <div className="w-12 h-12 rounded-full bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center text-white text-xl font-bold">
-              {session.user?.name?.charAt(0).toUpperCase()}
+              {session.user?.name?.charAt(0).toUpperCase() || "U"}
             </div>
             <div>
               <h1 className="text-2xl font-bold text-gray-800">Welcome, {session.user?.name}</h1>
@@ -326,7 +364,10 @@ export default function Dashboard() {
             <div className="flex gap-2">
               <button
                 type="button"
-                onClick={() => setRetryTick((t) => t + 1)}
+                onClick={() => {
+                  setRetryProfilesTick((t) => t + 1);
+                  setRetryActivityTick((t) => t + 1);
+                }}
                 className="px-3.5 py-1.5 rounded-lg bg-white border border-red-200 text-red-700 text-xs font-semibold hover:bg-red-100 transition inline-flex items-center gap-1.5"
               >
                 <RefreshCw className="w-3.5 h-3.5" /> Retry
@@ -342,23 +383,34 @@ export default function Dashboard() {
           </div>
         )}
 
-        {!sessionError && loadErrors.length > 0 && (
+        {!sessionError && profilesError && (
           <div role="alert" className="bg-amber-50 border border-amber-200 text-amber-900 px-5 py-4 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-start gap-2.5 text-sm">
-              <AlertCircle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
-              <div>
-                <p className="font-semibold">Some dashboard sections could not be loaded:</p>
-                <p className="text-xs text-amber-800 mt-0.5">
-                  {loadErrors.map((e) => e.key).join(", ")}
-                </p>
-              </div>
+            <div className="flex items-center gap-2.5 text-sm">
+              <AlertCircle className="w-5 h-5 text-amber-600 shrink-0" />
+              <span className="font-medium">Could not load your profile details: {profilesError}</span>
             </div>
             <button
               type="button"
-              onClick={() => setRetryTick((t) => t + 1)}
+              onClick={() => setRetryProfilesTick((t) => t + 1)}
               className="px-4 py-2 rounded-lg bg-amber-600 text-white text-xs font-semibold hover:bg-amber-700 transition inline-flex items-center gap-1.5 self-start sm:self-center"
             >
-              <RefreshCw className="w-3.5 h-3.5" /> Retry
+              <RefreshCw className="w-3.5 h-3.5" /> Retry Profiles
+            </button>
+          </div>
+        )}
+
+        {!sessionError && activityError && (
+          <div role="alert" className="bg-amber-50 border border-amber-200 text-amber-900 px-5 py-4 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 text-sm">
+              <AlertCircle className="w-5 h-5 text-amber-600 shrink-0" />
+              <span className="font-medium">Could not load tuitions, vacancies, or applications: {activityError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setRetryActivityTick((t) => t + 1)}
+              className="px-4 py-2 rounded-lg bg-amber-600 text-white text-xs font-semibold hover:bg-amber-700 transition inline-flex items-center gap-1.5 self-start sm:self-center"
+            >
+              <RefreshCw className="w-3.5 h-3.5" /> Retry Activity
             </button>
           </div>
         )}
@@ -380,10 +432,18 @@ export default function Dashboard() {
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
 
           {/* LEFT COLUMN: Profiles */}
-          <div className={`${showHomeTuitions ? 'lg:col-span-2' : 'lg:col-span-3'} space-y-8 ${isParentOrStudent ? 'order-2 lg:order-1' : ''}`}>
+          <div className={`${hasSecondaryCards ? 'lg:col-span-2' : 'lg:col-span-3'} space-y-8 ${isParentOrStudent ? 'order-2 lg:order-1' : ''}`}>
 
-            {/* REGISTER AS SECTION - Show if NO profiles */}
-            {!hasAnyProfile && (
+            {profilesLoading ? (
+              <div data-testid="profiles-skeleton" className="bg-white p-8 rounded-2xl shadow-sm border border-gray-100 space-y-4 animate-pulse">
+                <div className="flex justify-between items-center border-b border-gray-100 pb-4">
+                  <div className="h-6 w-44 bg-gray-200 rounded" />
+                  <div className="h-8 w-28 bg-gray-100 rounded-lg" />
+                </div>
+                <div className="h-24 bg-gray-100 rounded-xl" />
+                <div className="h-24 bg-gray-100 rounded-xl" />
+              </div>
+            ) : !hasAnyProfile && !profilesError && !sessionError ? (
               <div className="bg-white p-8 rounded-2xl shadow-sm border border-gray-100">
                 <div className="text-center mb-10">
                   <h2 className="text-2xl font-bold text-gray-900">What describes you best?</h2>
@@ -421,7 +481,7 @@ export default function Dashboard() {
                   />
                 </div>
               </div>
-            )}
+            ) : null}
 
             {/* ACTIVE PROFILES VIEW */}
 
@@ -482,7 +542,7 @@ export default function Dashboard() {
                 onViewPublic={() => router.push(`/schools/${schoolProfile._id}`)}
               >
                 <div className="bg-gray-50 rounded-xl border border-gray-200 overflow-hidden">
-                  <SchoolProfileView school={schoolProfile} />
+                  <SchoolProfileView school={schoolProfile} canEdit={true} />
                 </div>
               </ProfileContextWrapper>
             )}
@@ -533,6 +593,15 @@ export default function Dashboard() {
 
           </div>
 
+          {/* RIGHT COLUMN: Activity Skeleton while secondary requests load */}
+          {activityLoading && !showHomeTuitions && !showVacanciesCard && !showApplicationsCard && (
+            <div data-testid="activity-skeleton" className="lg:col-span-1 bg-white p-6 rounded-2xl border border-gray-100 shadow-sm space-y-4 animate-pulse">
+              <div className="h-6 w-36 bg-gray-200 rounded" />
+              <div className="h-24 bg-gray-100 rounded-xl" />
+              <div className="h-24 bg-gray-100 rounded-xl" />
+            </div>
+          )}
+
           {/* RIGHT COLUMN: Home Tuitions (1 Col wide on LG) */}
           {showHomeTuitions && (
             <div className={`lg:col-span-1 ${isParentOrStudent ? 'order-1 lg:order-2' : ''}`}>
@@ -558,7 +627,12 @@ export default function Dashboard() {
                 </div>
 
                 <div className="p-6 flex-1 overflow-y-auto max-h-[800px] space-y-4">
-                  {homeTuitions.length === 0 ? (
+                  {activityLoading ? (
+                    <div data-testid="activity-skeleton" className="space-y-3 animate-pulse">
+                      <div className="h-24 bg-gray-100 rounded-xl" />
+                      <div className="h-24 bg-gray-100 rounded-xl" />
+                    </div>
+                  ) : homeTuitions.length === 0 ? (
                     <div className="text-center py-12 px-4 rounded-xl bg-gray-50 border border-dashed border-gray-200">
                       <p className="text-gray-500 text-sm">You haven&apos;t posted any requirements yet.</p>
                       <button
@@ -629,7 +703,12 @@ export default function Dashboard() {
                 </div>
 
                 <div className="p-6 flex-1 overflow-y-auto max-h-[800px] space-y-4">
-                  {userVacancies.length === 0 ? (
+                  {activityLoading ? (
+                    <div data-testid="activity-skeleton" className="space-y-3 animate-pulse">
+                      <div className="h-24 bg-gray-100 rounded-xl" />
+                      <div className="h-24 bg-gray-100 rounded-xl" />
+                    </div>
+                  ) : userVacancies.length === 0 ? (
                     <div className="text-center py-8 px-4 rounded-xl bg-gray-50 border border-dashed border-gray-200">
                       <p className="text-gray-500 text-sm">No active job posts.</p>
                       <button
@@ -743,7 +822,12 @@ export default function Dashboard() {
                 </div>
 
                 <div className="p-6 flex-1 overflow-y-auto max-h-[800px] space-y-4">
-                  {userApplications.length === 0 ? (
+                  {activityLoading ? (
+                    <div data-testid="activity-skeleton" className="space-y-3 animate-pulse">
+                      <div className="h-24 bg-gray-100 rounded-xl" />
+                      <div className="h-24 bg-gray-100 rounded-xl" />
+                    </div>
+                  ) : userApplications.length === 0 ? (
                     <div className="text-center py-8 px-4 rounded-xl bg-gray-50 border border-dashed border-gray-200">
                       <p className="text-gray-500 text-sm">You haven&apos;t applied to any jobs yet.</p>
                       <button
@@ -840,7 +924,7 @@ function ProfileContextWrapper({ title, color, icon: Icon, children, onEdit, onV
 
   return (
     <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-      <div className="px-6 py-4 border-b border-gray-50 flex justify-between items-center bg-gray-50/30">
+      <div className="px-4 sm:px-6 py-4 border-b border-gray-50 flex flex-wrap justify-between items-center gap-3 bg-gray-50/30">
         <div className="flex items-center gap-3">
           <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${colors[color].split(' ')[2]}`}>
             <Icon className={`w-4 h-4 ${colors[color].split(' ')[0]}`} />

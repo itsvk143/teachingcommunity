@@ -12,6 +12,7 @@ export default function robots(): MetadataRoute.Robots {
           '/admin/',
           '/dashboard/',
           '/inbox/',
+          '/discussion/',
           '/api/',
           '/teachersadmin/',
           '/nonteachersadmin/',

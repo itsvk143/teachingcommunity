@@ -69,10 +69,8 @@ export default async function CoachingDetailPage(props) {
     );
   }
 
-  // Check ownership/admin
-  const isOwner = (session?.user?.email && coaching.email && session.user.email.toLowerCase() === String(coaching.email).toLowerCase()) || (session?.user?.id && session.user.id === coaching.owner_user_id);
-  const isAdmin = session?.user?.role === 'admin';
-  const canEdit = isOwner || isAdmin;
+  // Check ownership/admin (case-normalized and suspension-aware)
+  const canEdit = Boolean(viewer.isAdmin || isRecordOwner(viewer, coaching.email, coaching.owner_user_id));
   const canViewContact = Boolean(coaching.canViewContact);
 
   // Fallbacks for backward compatibility

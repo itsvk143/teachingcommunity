@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import ReviewSection from '@/components/ReviewSection';
 
-export default function SchoolProfileView({ school }) {
+export default function SchoolProfileView({ school, canEdit = false }) {
   const [activeTab, setActiveTab] = useState('overview');
 
   if (!school) return null;
@@ -98,13 +98,15 @@ export default function SchoolProfileView({ school }) {
           </div>
 
           {/* Actions */}
-          <div className="flex gap-3 mb-2">
-            <Link href={`/schools/${school._id}/edit`}>
-              <button className="bg-white text-slate-900 hover:bg-blue-50 px-5 py-2.5 rounded-lg text-sm font-bold shadow-lg flex items-center transition-all">
-                <Edit className="w-4 h-4 mr-2" /> Edit Profile
-              </button>
-            </Link>
-          </div>
+          {canEdit && (
+            <div className="flex gap-3 mb-2">
+              <Link href={`/schools/${school._id}/edit`}>
+                <button type="button" className="bg-white text-slate-900 hover:bg-blue-50 px-5 py-2.5 rounded-lg text-sm font-bold shadow-lg flex items-center transition-all">
+                  <Edit className="w-4 h-4 mr-2" aria-hidden="true" /> Edit Profile
+                </button>
+              </Link>
+            </div>
+          )}
         </div>
       </div>
 
@@ -419,7 +421,7 @@ export default function SchoolProfileView({ school }) {
               entityId={school._id}
               entityType="school"
               initialReviews={school.platform_reviews || []}
-              canReply={true} // School admin/owner can reply logic handled in component via session
+              canReply={Boolean(canEdit)}
             />
           </div>
         )}

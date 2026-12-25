@@ -11,7 +11,13 @@ export default function ClientReviewSection(props) {
     }, []);
 
     if (!isMounted) {
-        return <p className="text-center py-10">Loading reviews...</p>;
+        return (
+            <div role="status" aria-label="Loading reviews" className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 animate-pulse">
+                <div className="h-7 w-40 bg-gray-200 rounded mb-6"></div>
+                <div className="h-20 bg-gray-100 rounded-lg mb-6"></div>
+                <div className="h-32 bg-gray-100 rounded-xl"></div>
+            </div>
+        );
     }
 
     return <ReviewSection {...props} />;

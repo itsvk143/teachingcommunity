@@ -53,10 +53,12 @@ export default async function SchoolProfilePage(props) {
         );
     }
 
+    const canEdit = Boolean(viewer.isAdmin || isRecordOwner(viewer, school.email, school.owner_user_id));
+
     return (
         <div className="min-h-screen bg-gray-50 flex items-center justify-center py-8">
             <div className="w-full max-w-7xl mx-auto px-4">
-                <SchoolProfileView school={school} />
+                <SchoolProfileView school={school} canEdit={canEdit} />
             </div>
         </div>
     );

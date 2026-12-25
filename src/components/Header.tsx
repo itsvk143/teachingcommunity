@@ -3,16 +3,20 @@
 import React, { useState, useRef, useEffect } from "react";
 import Link from "next/link";
 import Image from "next/image";
+import { usePathname } from "next/navigation";
 import { useSession, signOut } from "next-auth/react";
 import { Button } from "./ui/button";
 import MobileNav from "./MobileNav";
-import { LogOut, LayoutDashboard, Shield, ChevronDown, Mail } from "lucide-react";
+import { LogOut, LayoutDashboard, Shield, ChevronDown, Mail, BookOpen, MessageSquare } from "lucide-react";
 
 const Header = () => {
+  const pathname = usePathname();
   const { data: session } = useSession();
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const userRole = (session?.user as { role?: string } | undefined)?.role;
+  const canAccessDiscussion = Boolean(session?.user && userRole && userRole !== "user");
 
   useEffect(() => {
     if (session?.user?.email) {
@@ -54,6 +58,28 @@ const Header = () => {
             Teaching<span className="text-blue-600">Community</span>
           </span>
         </Link>
+
+        {/* PRIMARY NAVIGATION LINKS (Desktop) */}
+        <nav aria-label="Main navigation" className="hidden md:flex items-center gap-6">
+          <Link
+            href="/library"
+            className={`inline-flex items-center gap-1.5 text-sm font-semibold transition-colors ${
+              pathname === "/library" ? "text-blue-600" : "text-gray-600 hover:text-blue-600"
+            }`}
+          >
+            <BookOpen className="w-4 h-4" aria-hidden="true" /> Library
+          </Link>
+          {canAccessDiscussion && (
+            <Link
+              href="/discussion"
+              className={`inline-flex items-center gap-1.5 text-sm font-semibold transition-colors ${
+                pathname?.startsWith("/discussion") ? "text-blue-600" : "text-gray-600 hover:text-blue-600"
+              }`}
+            >
+              <MessageSquare className="w-4 h-4" aria-hidden="true" /> Discussion
+            </Link>
+          )}
+        </nav>
 
         {/* RIGHT SIDE: User Actions & Hamburger */}
         <div className="flex items-center gap-4 xl:gap-6">
@@ -156,7 +182,7 @@ const Header = () => {
             )}
           </div>
 
-          <MobileNav />
+          <MobileNav unreadCount={unreadCount} />
         </div>
       </div>
     </header>

@@ -399,7 +399,7 @@ export default function CoachingProfileView({ coaching, canEdit }) {
               </div>
             )}
 
-            <ReviewSection entityId={coaching._id} entityType="coaching" initialReviews={coaching.reviews || []} canReply={canEdit} />
+            <ReviewSection entityId={coaching._id} entityType="coaching" initialReviews={coaching.reviews || coaching.platform_reviews || []} canReply={canEdit} />
           </div>
 
           {/* RIGHT COLUMN (Sidebar) */}

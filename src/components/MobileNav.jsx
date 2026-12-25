@@ -9,20 +9,26 @@ import { navLinks } from "./Nav";
 import { useSession, signOut } from "next-auth/react";
 import { Button } from "./ui/button";
 
-const MobileNav = () => {
+/**
+ * @param {{ unreadCount?: number }} [props]
+ */
+const MobileNav = (props = {}) => {
+  const propUnreadCount = props?.unreadCount;
   const pathname = usePathname();
   const { data: session } = useSession();
-  const [unreadCount, setUnreadCount] = useState(0);
+  const [fetchedUnreadCount, setFetchedUnreadCount] = useState(0);
+  const unreadCount = typeof propUnreadCount === 'number' ? propUnreadCount : fetchedUnreadCount;
 
-  // Fetch unread messages
+  // Fetch unread messages only when Header does not provide unreadCount
   useEffect(() => {
+    if (typeof propUnreadCount === 'number') return;
     if (session?.user?.email) {
       fetch('/api/messages/unread')
         .then(res => res.json())
-        .then(data => setUnreadCount(data.unread || 0))
+        .then(data => setFetchedUnreadCount(data.unread || 0))
         .catch(err => console.error(err));
     }
-  }, [session]);
+  }, [session, propUnreadCount]);
 
   return (
     <Sheet>
@@ -76,6 +82,16 @@ const MobileNav = () => {
 
               {/* User Actions */}
               <div className="space-y-2">
+                {session.user?.role && session.user.role !== 'user' && (
+                  <SheetClose asChild>
+                    <Link href="/discussion">
+                      <Button variant="outline" className="w-full justify-start gap-2 border-gray-200 hover:bg-gray-50">
+                        <MessageSquare className="w-4 h-4 text-blue-600" /> Discussion
+                      </Button>
+                    </Link>
+                  </SheetClose>
+                )}
+
                 <SheetClose asChild>
                   <Link href="/inbox">
                     <Button variant="outline" className="w-full justify-start gap-2 relative border-gray-200 hover:bg-gray-50">
