@@ -53,6 +53,7 @@ const TeacherSchema = new mongoose.Schema(
 
     experience: { type: String, trim: true },
 
+    country: { type: String, default: 'India', trim: true },
     state: { type: String, trim: true },
     nativeState: { type: String, trim: true },
 
@@ -63,6 +64,10 @@ const TeacherSchema = new mongoose.Schema(
 
     currentlyWorkingIn: { type: String, trim: true },
     city: { type: String, trim: true, index: true },
+    languages: {
+      type: [String],
+      default: [],
+    },
     exams: {
       type: [String],
       trim: true,

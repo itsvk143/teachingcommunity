@@ -5,6 +5,7 @@ import Teacher from '@/model/Teacher';
 import { isOwnerOrAdmin, pickAllowedFields, requireAuth } from '@/lib/security';
 import { getViewerAccess, sanitizeTeacherDetail } from '@/lib/privacy';
 import { isValidImageInput, normalizeImageUrl } from '@/lib/imageUtils';
+import { normalizeLanguagesInput } from '@/utils/locations';
 
 const TEACHER_ALLOWED_UPDATE_FIELDS = [
   'name',
@@ -19,11 +20,13 @@ const TEACHER_ALLOWED_UPDATE_FIELDS = [
   'subject',
   'education',
   'experience',
+  'country',
   'state',
   'nativeState',
   'preferedState',
   'currentlyWorkingIn',
   'city',
+  'languages',
   'exams',
   'age',
   'dob',
@@ -126,6 +129,26 @@ export async function PUT(
 
     if (typeof safeUpdateData.email === 'string') {
       safeUpdateData.email = safeUpdateData.email.trim().toLowerCase();
+    }
+
+    for (const locKey of ['country', 'state', 'city'] as const) {
+      if (safeUpdateData[locKey] !== undefined) {
+        if (typeof safeUpdateData[locKey] !== 'string' || !(safeUpdateData[locKey] as string).trim()) {
+          return NextResponse.json({ error: `${locKey} cannot be empty` }, { status: 400 });
+        }
+        safeUpdateData[locKey] = (safeUpdateData[locKey] as string).trim().slice(0, 100);
+      }
+    }
+
+    if (safeUpdateData.languages !== undefined) {
+      const normalizedLanguages = normalizeLanguagesInput(safeUpdateData.languages);
+      if (normalizedLanguages.length === 0) {
+        return NextResponse.json(
+          { error: 'At least one language known is required' },
+          { status: 400 }
+        );
+      }
+      safeUpdateData.languages = normalizedLanguages;
     }
 
     const updatedTeacher = await Teacher.findByIdAndUpdate(

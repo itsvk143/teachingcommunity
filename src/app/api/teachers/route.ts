@@ -14,6 +14,7 @@ import {
   sanitizeTeacherListItem,
 } from '@/lib/privacy';
 import { isValidImageInput, normalizeImageUrl } from '@/lib/imageUtils';
+import { normalizeLanguagesInput } from '@/utils/locations';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -32,11 +33,13 @@ const TEACHER_CREATE_ALLOWED_FIELDS = [
   'subject',
   'education',
   'experience',
+  'country',
   'state',
   'nativeState',
   'preferedState',
   'currentlyWorkingIn',
   'city',
+  'languages',
   'exams',
   'age',
   'dob',
@@ -126,6 +129,28 @@ export async function POST(req: Request) {
     if (safeData.photoUrl) {
       safeData.photoUrl = normalizeImageUrl(safeData.photoUrl) || '';
     }
+
+    const country = typeof safeData.country === 'string' ? safeData.country.trim().slice(0, 100) : '';
+    const state = typeof safeData.state === 'string' ? safeData.state.trim().slice(0, 100) : '';
+    const city = typeof safeData.city === 'string' ? safeData.city.trim().slice(0, 100) : '';
+    if (!country || !state || !city) {
+      return NextResponse.json(
+        { error: 'Country, State, and City are required' },
+        { status: 400 }
+      );
+    }
+    safeData.country = country;
+    safeData.state = state;
+    safeData.city = city;
+
+    const normalizedLanguages = normalizeLanguagesInput(safeData.languages);
+    if (normalizedLanguages.length === 0) {
+      return NextResponse.json(
+        { error: 'At least one language known is required' },
+        { status: 400 }
+      );
+    }
+    safeData.languages = normalizedLanguages;
 
     const rawEmail =
       user.role === 'admin' && typeof safeData.email === 'string' && safeData.email.trim()

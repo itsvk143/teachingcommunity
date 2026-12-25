@@ -6,11 +6,20 @@ import { useSession } from 'next-auth/react';
 import {
   User, BookOpen, Briefcase, FileText,
   ChevronRight, ChevronLeft, CheckCircle,
-  Upload, Calendar, MapPin, IndianRupee, School, Layers, Globe
+  Upload, Calendar, MapPin, IndianRupee, School, Layers, Globe, Languages
 } from 'lucide-react';
 import { TEACHING_CATEGORIES, ALL_EXAMS } from '@/utils/teachingCategories';
-import { STATE_OPTIONS, CITIES_BY_STATE } from '@/utils/indianCities';
+import { STATE_OPTIONS } from '@/utils/indianCities';
+import {
+  COUNTRY_OPTIONS,
+  TEACHER_LANGUAGE_OPTIONS,
+  getStatesForCountry,
+  getCitiesForState,
+  normalizeLanguagesInput,
+} from '@/utils/locations';
 import { EDUCATION_CONFIG } from '@/utils/educationConfig';
+import SearchableComboSelect from '@/components/ui/SearchableComboSelect';
+import SearchableMultiSelect from '@/components/ui/SearchableMultiSelect';
 
 // Constants
 const COLLEGE_OPTIONS = ['IIT', 'NIT', 'Other', 'NA'];
@@ -202,7 +211,7 @@ export default function NewTeacher() {
 
     categories: [], subject: [], experience: '', currentlyWorkingIn: '', otherWorkPlace: '', currentInstitute: '', previousInstitutes: '',
     currentEmployeeCode: '', previousEmployeeCodes: '', // Optional
-    ctc: '', preferedState: '', country: 'India', state: '', nativeState: '', city: '', exams: [],
+    ctc: '', preferedState: '', country: 'India', customCountry: '', state: '', nativeState: '', city: '', languages: [], otherLanguages: '', exams: [],
     examAchievements: [],
     resumeLink: '', teachingVideoLink: '', about: 'I am a dedicated, student-centered educator focused on creating an engaging, inclusive, and fun classroom environment. As a patient mentor, I blend passion with modern, creative, and active learning strategies to help students reach their full potential.',
     socialLinks: { facebook: '', twitter: '', linkedin: '', instagram: '' }
@@ -309,6 +318,39 @@ export default function NewTeacher() {
     }));
   };
 
+  const stateOptionsForCountry = getStatesForCountry(formData.country);
+  const cityOptionsForState = getCitiesForState(formData.country, formData.state);
+
+  const handleCountryChange = (newCountry) => {
+    setFormData(prev => ({
+      ...prev,
+      country: newCountry,
+      customCountry: newCountry === 'Other' ? prev.customCountry : '',
+      state: '',
+      city: '',
+    }));
+  };
+
+  const handleStateChange = (newState) => {
+    setFormData(prev => ({
+      ...prev,
+      state: newState,
+      city: '',
+    }));
+  };
+
+  const handleCityChange = (newCity) => {
+    setFormData(prev => ({ ...prev, city: newCity }));
+  };
+
+  const handleLanguagesChange = (newLanguages) => {
+    setFormData(prev => ({
+      ...prev,
+      languages: newLanguages,
+      otherLanguages: newLanguages.includes('Other') ? prev.otherLanguages : '',
+    }));
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setIsSubmitting(true);
@@ -321,8 +363,38 @@ export default function NewTeacher() {
       return;
     }
 
+    const finalCountry = formData.country === 'Other'
+      ? (formData.customCountry || '').trim()
+      : (formData.country || '').trim();
+    const finalState = (formData.state || '').trim();
+    const finalCity = (formData.city || '').trim();
+
+    if (!finalCountry || !finalState || !finalCity) {
+      setError('Country, State, and City are required.');
+      setIsSubmitting(false);
+      return;
+    }
+
+    const hasOtherLanguage = Array.isArray(formData.languages) && formData.languages.includes('Other');
+    if (hasOtherLanguage && !(formData.otherLanguages || '').trim()) {
+      setError('Please enter additional language name(s) when Other is selected.');
+      setIsSubmitting(false);
+      return;
+    }
+
+    const resolvedLanguages = normalizeLanguagesInput(formData.languages, formData.otherLanguages);
+    if (resolvedLanguages.length === 0) {
+      setError('Please select at least one language known.');
+      setIsSubmitting(false);
+      return;
+    }
+
     const payload = {
       ...formData,
+      country: finalCountry,
+      state: finalState,
+      city: finalCity,
+      languages: resolvedLanguages,
       categories: formData.category ? [formData.category] : [], // Map single category to array
       exams: formData.exams, // Already an array
       currentlyWorkingIn: formData.currentlyWorkingIn === 'Other' ? formData.otherWorkPlace : formData.currentlyWorkingIn,
@@ -334,6 +406,8 @@ export default function NewTeacher() {
     delete payload.otherWorkPlace;
     delete payload.class10;
     delete payload.class12;
+    delete payload.customCountry;
+    delete payload.otherLanguages;
 
     try {
       const res = await fetch('/api/teachers', {
@@ -414,6 +488,93 @@ export default function NewTeacher() {
                   <FormField label="Marital Status" name="maritalStatus" value={formData.maritalStatus} onChange={handleChange} required options={MARITAL_STATUS_OPTIONS} icon={User} />
                   <FormField label="Date of Birth" name="dob" type="date" value={formData.dob} onChange={handleChange} required icon={Calendar} />
                   <FormField label="DOB Visibility" name="dobVisibility" value={formData.dobVisibility} onChange={handleChange} required options={DOB_VISIBILITY_OPTIONS} icon={Calendar} />
+
+                  {/* Location Details */}
+                  <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-3 gap-6">
+                    <SearchableComboSelect
+                      label="Country"
+                      name="country"
+                      value={formData.country}
+                      onChange={handleCountryChange}
+                      options={COUNTRY_OPTIONS}
+                      required
+                      placeholder="Select Country"
+                      searchPlaceholder="Search country..."
+                      icon={Globe}
+                    />
+                    <SearchableComboSelect
+                      label="State"
+                      name="state"
+                      value={formData.state}
+                      onChange={handleStateChange}
+                      options={stateOptionsForCountry}
+                      required
+                      allowCustom={stateOptionsForCountry.length === 0}
+                      disabled={!formData.country}
+                      placeholder={
+                        !formData.country
+                          ? 'Select Country First'
+                          : stateOptionsForCountry.length > 0
+                            ? 'Select State / UT'
+                            : 'Enter State / Province'
+                      }
+                      searchPlaceholder="Search state / UT..."
+                      icon={MapPin}
+                    />
+                    <SearchableComboSelect
+                      label="City"
+                      name="city"
+                      value={formData.city}
+                      onChange={handleCityChange}
+                      options={cityOptionsForState}
+                      required
+                      allowCustom
+                      disabled={!formData.state}
+                      placeholder={formData.state ? 'Select or Type City' : 'Select State First'}
+                      searchPlaceholder="Search or type city..."
+                      icon={MapPin}
+                    />
+                  </div>
+
+                  {formData.country === 'Other' && (
+                    <FormField
+                      label="Specify Country"
+                      name="customCountry"
+                      value={formData.customCountry}
+                      onChange={handleChange}
+                      required
+                      placeholder="Enter country name"
+                      icon={Globe}
+                      className="md:col-span-2"
+                    />
+                  )}
+
+                  {/* Languages Known */}
+                  <div className="md:col-span-2 space-y-4">
+                    <SearchableMultiSelect
+                      label="Languages Known"
+                      options={TEACHER_LANGUAGE_OPTIONS}
+                      selected={formData.languages}
+                      onChange={handleLanguagesChange}
+                      required
+                      placeholder="Select Languages Known"
+                      searchPlaceholder="Search languages..."
+                      icon={Languages}
+                    />
+
+                    {formData.languages.includes('Other') && (
+                      <FormField
+                        label="Specify Other Language(s)"
+                        name="otherLanguages"
+                        value={formData.otherLanguages}
+                        onChange={handleChange}
+                        required
+                        placeholder="e.g. French, Spanish (comma-separated)"
+                        icon={Languages}
+                      />
+                    )}
+                  </div>
+
                   <div className="md:col-span-2">
                     <div className="flex justify-between items-center mb-3">
                       <label className="block text-sm font-medium text-gray-700 ml-1">
@@ -627,36 +788,47 @@ export default function NewTeacher() {
                   <FormField label="Experience (Yrs)" name="experience" type="number" value={formData.experience} onChange={handleChange} required placeholder="e.g. 5" icon={Briefcase} />
                   <FormField label="Preferred State" name="preferedState" value={formData.preferedState} onChange={handleChange} required options={PREFERED_STATE_OPTIONS} icon={MapPin} />
 
-                  <FormField
+                  <SearchableComboSelect
                     label="Country"
                     name="country"
                     value={formData.country}
-                    onChange={handleChange}
+                    onChange={handleCountryChange}
+                    options={COUNTRY_OPTIONS}
                     required
-                    icon={Globe}
-                    options={[{ value: 'India', label: 'India' }, { value: 'Other', label: 'Other' }]}
                     placeholder="Select Country"
+                    searchPlaceholder="Search country..."
+                    icon={Globe}
                   />
-                  <FormField
+                  <SearchableComboSelect
                     label="Current State"
                     name="state"
                     value={formData.state}
-                    onChange={(e) => {
-                      const newState = e.target.value;
-                      setFormData(prev => ({ ...prev, state: newState, city: '' }));
-                    }}
+                    onChange={handleStateChange}
+                    options={stateOptionsForCountry}
                     required
-                    options={STATE_OPTIONS}
+                    allowCustom={stateOptionsForCountry.length === 0}
+                    disabled={!formData.country}
+                    placeholder={
+                      !formData.country
+                        ? 'Select Country First'
+                        : stateOptionsForCountry.length > 0
+                          ? 'Select State / UT'
+                          : 'Enter State / Province'
+                    }
+                    searchPlaceholder="Search state / UT..."
                     icon={MapPin}
                   />
-                  <FormField
+                  <SearchableComboSelect
                     label="Current City"
                     name="city"
                     value={formData.city}
-                    onChange={handleChange}
+                    onChange={handleCityChange}
+                    options={cityOptionsForState}
                     required
-                    placeholder={formData.state ? "Select City" : "Select State First"}
-                    options={formData.state ? CITIES_BY_STATE[formData.state] || [] : []}
+                    allowCustom
+                    disabled={!formData.state}
+                    placeholder={formData.state ? 'Select or Type City' : 'Select State First'}
+                    searchPlaceholder="Search or type city..."
                     icon={MapPin}
                   />
 

@@ -163,9 +163,9 @@ const TeacherProfileView = ({ teacher, canViewSalary, canMessage }) => {
                   <span className="flex items-center gap-1.5 bg-blue-50 text-blue-700 px-3 py-1.5 rounded-lg text-sm font-semibold border border-blue-100">
                     <Award className="w-4 h-4" /> {teacher.experience || "0"} Years Exp.
                   </span>
-                  {teacher.state && (
+                  {(teacher.state || teacher.city || teacher.country) && (
                     <span className="flex items-center gap-1.5 bg-emerald-50 text-emerald-700 px-3 py-1.5 rounded-lg text-sm font-semibold border border-emerald-100">
-                      <MapPin className="w-4 h-4" /> {teacher.state}
+                      <MapPin className="w-4 h-4" /> {[teacher.city, teacher.state, teacher.country].filter(Boolean).join(', ')}
                     </span>
                   )}
                 </div>
@@ -429,9 +429,19 @@ const TeacherProfileView = ({ teacher, canViewSalary, canMessage }) => {
                     <span className="font-medium text-gray-900">{teacher.maritalStatus || "-"}</span>
                   </li>
                   <li className="flex justify-between py-2 border-b border-gray-50">
+                    <span className="text-gray-500">Country</span>
+                    <span className="font-medium text-gray-900">{teacher.country || "India"}</span>
+                  </li>
+                  <li className="flex justify-between py-2 border-b border-gray-50">
                     <span className="text-gray-500">Native State</span>
                     <span className="font-medium text-gray-900">{teacher.nativeState || "-"}</span>
                   </li>
+                  {teacher.languages?.length > 0 && (
+                    <li className="flex justify-between py-2 border-b border-gray-50 gap-4">
+                      <span className="text-gray-500 shrink-0">Languages Known</span>
+                      <span className="font-medium text-gray-900 text-right">{teacher.languages.join(', ')}</span>
+                    </li>
+                  )}
                   <li className="pt-2">
                     <div className="text-gray-500 mb-1">Preferred Locations</div>
                     <div className="bg-gray-50 p-2 rounded text-gray-700 text-xs font-medium border border-gray-200">
