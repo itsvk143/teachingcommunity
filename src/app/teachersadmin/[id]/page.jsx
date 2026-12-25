@@ -69,7 +69,8 @@ export default function TeacherDetailsPage() {
           </div>
         )}
         <p><strong>Currently Working:</strong> {teacher.currentlyWorkingIn}</p>
-        <p><strong>State:</strong> {teacher.state}</p>
+        <p><strong>Location:</strong> {[teacher.city, teacher.state, teacher.country].filter(Boolean).join(', ') || 'N/A'}</p>
+        <p><strong>Languages Known:</strong> {teacher.languages?.length > 0 ? teacher.languages.join(', ') : 'N/A'}</p>
         <p><strong>Preferred State:</strong> {Array.isArray(teacher.preferedState) ? teacher.preferedState.join(', ') : teacher.preferedState}</p>
         <p><strong>CTC:</strong> {teacher.ctc} LPA</p>
 

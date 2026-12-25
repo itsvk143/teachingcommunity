@@ -53,6 +53,7 @@ const TeacherSchema = new mongoose.Schema(
 
     experience: { type: String, trim: true },
 
+    country: { type: String, default: 'India', trim: true },
     state: { type: String, trim: true },
     nativeState: { type: String, trim: true },
 
@@ -63,6 +64,10 @@ const TeacherSchema = new mongoose.Schema(
 
     currentlyWorkingIn: { type: String, trim: true },
     city: { type: String, trim: true, index: true },
+    languages: {
+      type: [String],
+      default: [],
+    },
     exams: {
       type: [String],
       trim: true,
@@ -77,6 +82,25 @@ const TeacherSchema = new mongoose.Schema(
     },
     photoUrl: { type: String, trim: true },
     about: { type: String, trim: true },
+    aboutDraft: { type: String, trim: true },
+    summaryMode: {
+      type: String,
+      enum: ['auto', 'manual', 'hybrid'],
+      default: 'hybrid',
+    },
+    summaryUpdatedAt: { type: Date },
+    summarySourceFingerprint: { type: String, trim: true },
+    workHistory: [
+      {
+        organization: { type: String, required: true, trim: true },
+        designation: { type: String, trim: true },
+        startDate: { type: String, trim: true },
+        endDate: { type: String, trim: true },
+        isCurrent: { type: Boolean, default: false },
+        responsibilities: { type: String, trim: true },
+        achievements: { type: String, trim: true },
+      },
+    ],
     qualifications: {
       ug: {
         degree: { type: String, trim: true },

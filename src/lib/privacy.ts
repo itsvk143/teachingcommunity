@@ -157,12 +157,14 @@ export function sanitizeTeacherListItem(doc: unknown, viewer: ViewerAccess): Rec
     categories: raw.categories,
     category: raw.category,
     experience: raw.experience,
+    country: raw.country,
     city: raw.city,
     state: raw.state,
     exams: raw.exams,
     photoUrl: normalizeImageUrl(raw.photoUrl),
     currentInstitute: raw.currentInstitute || raw.currentlyWorkingIn,
     currentlyWorkingIn: raw.currentlyWorkingIn,
+    languages: Array.isArray(raw.languages) ? raw.languages : [],
     isVerified: Boolean(raw.isVerified),
     sequence: raw.sequence,
     contactVisibility: raw.contactVisibility || 'everyone',
@@ -192,13 +194,16 @@ export function sanitizeTeacherDetail(doc: unknown, viewer: ViewerAccess): Recor
     category: raw.category,
     education: raw.education,
     experience: raw.experience,
+    country: raw.country,
     city: raw.city,
     state: raw.state,
     nativeState: raw.nativeState,
     preferedState: raw.preferedState,
+    languages: Array.isArray(raw.languages) ? raw.languages : [],
     exams: raw.exams,
     photoUrl: normalizeImageUrl(raw.photoUrl),
     about: raw.about,
+    workHistory: Array.isArray(raw.workHistory) ? raw.workHistory : [],
     qualifications: raw.qualifications,
     maxQualification: raw.maxQualification,
     graduationQualification: raw.graduationQualification,
@@ -235,6 +240,11 @@ export function sanitizeTeacherDetail(doc: unknown, viewer: ViewerAccess): Recor
   if (owner || viewer.isAdmin) {
     result.currentEmployeeCode = raw.currentEmployeeCode;
     result.previousEmployeeCodes = raw.previousEmployeeCodes;
+    result.aboutDraft = raw.aboutDraft || '';
+    result.summaryMode = raw.summaryMode || 'hybrid';
+    result.summaryUpdatedAt = raw.summaryUpdatedAt;
+    result.summarySourceFingerprint = raw.summarySourceFingerprint || '';
+    result.isOwner = owner;
   }
 
   if (canViewRestricted || dobVisibility === 'everyone') {
@@ -339,6 +349,11 @@ export function sanitizeNonTeacherDetail(doc: unknown, viewer: ViewerAccess): Re
   if (owner || viewer.isAdmin) {
     result.currentEmployeeCode = raw.currentEmployeeCode;
     result.previousEmployeeCodes = raw.previousEmployeeCodes;
+    result.aboutDraft = raw.aboutDraft || '';
+    result.summaryMode = raw.summaryMode || 'hybrid';
+    result.summaryUpdatedAt = raw.summaryUpdatedAt;
+    result.summarySourceFingerprint = raw.summarySourceFingerprint || '';
+    result.isOwner = owner;
   }
 
   if (canViewRestricted || dobVisibility === 'everyone') {
