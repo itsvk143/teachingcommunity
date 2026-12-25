@@ -203,6 +203,7 @@ export function sanitizeTeacherDetail(doc: unknown, viewer: ViewerAccess): Recor
     exams: raw.exams,
     photoUrl: normalizeImageUrl(raw.photoUrl),
     about: raw.about,
+    workHistory: Array.isArray(raw.workHistory) ? raw.workHistory : [],
     qualifications: raw.qualifications,
     maxQualification: raw.maxQualification,
     graduationQualification: raw.graduationQualification,
@@ -239,6 +240,11 @@ export function sanitizeTeacherDetail(doc: unknown, viewer: ViewerAccess): Recor
   if (owner || viewer.isAdmin) {
     result.currentEmployeeCode = raw.currentEmployeeCode;
     result.previousEmployeeCodes = raw.previousEmployeeCodes;
+    result.aboutDraft = raw.aboutDraft || '';
+    result.summaryMode = raw.summaryMode || 'hybrid';
+    result.summaryUpdatedAt = raw.summaryUpdatedAt;
+    result.summarySourceFingerprint = raw.summarySourceFingerprint || '';
+    result.isOwner = owner;
   }
 
   if (canViewRestricted || dobVisibility === 'everyone') {
@@ -343,6 +349,11 @@ export function sanitizeNonTeacherDetail(doc: unknown, viewer: ViewerAccess): Re
   if (owner || viewer.isAdmin) {
     result.currentEmployeeCode = raw.currentEmployeeCode;
     result.previousEmployeeCodes = raw.previousEmployeeCodes;
+    result.aboutDraft = raw.aboutDraft || '';
+    result.summaryMode = raw.summaryMode || 'hybrid';
+    result.summaryUpdatedAt = raw.summaryUpdatedAt;
+    result.summarySourceFingerprint = raw.summarySourceFingerprint || '';
+    result.isOwner = owner;
   }
 
   if (canViewRestricted || dobVisibility === 'everyone') {

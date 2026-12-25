@@ -274,7 +274,11 @@ export function normalizeLanguagesInput(selectedLanguages, otherLanguagesText = 
   };
 
   for (const item of list) {
-    pushUnique(item);
+    if (typeof item === "string") {
+      for (const part of item.split(",")) {
+        pushUnique(part);
+      }
+    }
   }
 
   if (typeof otherLanguagesText === "string" && otherLanguagesText.trim()) {

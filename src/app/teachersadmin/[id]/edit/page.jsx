@@ -6,11 +6,22 @@ import { useSession } from 'next-auth/react';
 import {
   User, BookOpen, Briefcase, FileText,
   ChevronRight, ChevronLeft, CheckCircle,
-  Upload, Calendar, MapPin, IndianRupee, Loader2, AlertCircle, School, Layers, Globe
+  Upload, Calendar, MapPin, IndianRupee, Loader2, AlertCircle, School, Layers, Globe, Languages, Plus, Trash2
 } from 'lucide-react';
 import { TEACHING_CATEGORIES, ALL_EXAMS } from '@/utils/teachingCategories';
-import { STATE_OPTIONS, CITIES_BY_STATE } from '@/utils/indianCities';
+import { STATE_OPTIONS } from '@/utils/indianCities';
+import {
+  COUNTRY_OPTIONS,
+  TEACHER_LANGUAGE_OPTIONS,
+  getStatesForCountry,
+  getCitiesForState,
+  normalizeLanguagesInput,
+} from '@/utils/locations';
 import { EDUCATION_CONFIG } from '@/utils/educationConfig';
+import { validateWorkHistory } from '@/lib/teacherProfileUtils';
+import SearchableComboSelect from '@/components/ui/SearchableComboSelect';
+import SearchableMultiSelect from '@/components/ui/SearchableMultiSelect';
+import HybridSummaryEditor from '@/components/HybridSummaryEditor';
 
 // Constants (reused to ensure consistency)
 const COLLEGE_OPTIONS = ['IIT', 'NIT', 'Other', 'NA'];
@@ -204,9 +215,10 @@ export default function EditTeacher() {
       professional: [],
     },
     categories: [], subject: [], experience: '', currentlyWorkingIn: '', otherWorkPlace: '', currentInstitute: '', previousInstitutes: '',
-    currentEmployeeCode: '', previousEmployeeCodes: '', examAchievements: [],
-    ctc: '', preferedState: '', country: 'India', state: '', nativeState: '', city: '', exams: [],
+    currentEmployeeCode: '', previousEmployeeCodes: '', examAchievements: [], workHistory: [],
+    ctc: '', preferedState: '', country: 'India', customCountry: '', state: '', nativeState: '', city: '', languages: [], otherLanguages: '', exams: [],
     resumeLink: '', teachingVideoLink: '', about: 'I am a dedicated, student-centered educator focused on creating an engaging, inclusive, and fun classroom environment. As a patient mentor, I blend passion with modern, creative, and active learning strategies to help students reach their full potential.',
+    aboutDraft: '', summaryMode: 'hybrid', summarySourceFingerprint: '',
     socialLinks: { facebook: '', twitter: '', linkedin: '', instagram: '' }
   });
 
@@ -224,6 +236,12 @@ export default function EditTeacher() {
           otherPlace = workingIn;
           workingIn = 'Other';
         }
+
+        const rawCountry = data.country || 'India';
+        const isMappedCountry = COUNTRY_OPTIONS.includes(rawCountry);
+        const rawLanguages = Array.isArray(data.languages) ? data.languages : [];
+        const presetLangs = rawLanguages.filter((l) => TEACHER_LANGUAGE_OPTIONS.includes(l) && l !== 'Other');
+        const customLangs = rawLanguages.filter((l) => !TEACHER_LANGUAGE_OPTIONS.includes(l));
 
         const normalizedData = {
           name: data.name || '',
@@ -244,9 +262,11 @@ export default function EditTeacher() {
           gender: data.gender || '',
           maritalStatus: data.maritalStatus || '',
           examAchievements: data.examAchievements || [],
+          workHistory: Array.isArray(data.workHistory) ? data.workHistory : [],
           education: data.education || '',
           experience: data.experience || '',
-          country: data.country || 'India',
+          country: isMappedCountry ? rawCountry : 'Other',
+          customCountry: isMappedCountry ? '' : rawCountry,
           state: data.state || '',
           nativeState: data.nativeState || '',
           preferedState: Array.isArray(data.preferedState) ? data.preferedState[0] : (data.preferedState || ''),
@@ -255,6 +275,11 @@ export default function EditTeacher() {
           age: data.age || '',
           photoUrl: data.photoUrl || '',
           about: data.about ?? 'I am a dedicated, student-centered educator focused on creating an engaging, inclusive, and fun classroom environment. As a patient mentor, I blend passion with modern, creative, and active learning strategies to help students reach their full potential.',
+          aboutDraft: data.aboutDraft || '',
+          summaryMode: data.summaryMode || 'hybrid',
+          summarySourceFingerprint: data.summarySourceFingerprint || '',
+          languages: customLangs.length > 0 ? [...presetLangs, 'Other'] : presetLangs,
+          otherLanguages: customLangs.join(', '),
           maxQualification: data.maxQualification || '',
           maxQualificationCollege: data.maxQualificationCollege || '',
           maxQualificationCollegeSpecific: data.maxQualificationCollegeSpecific || '',
@@ -402,6 +427,38 @@ export default function EditTeacher() {
     }));
   };
 
+  const addWorkHistoryEntry = () => {
+    setFormData(prev => ({
+      ...prev,
+      workHistory: [
+        ...(prev.workHistory || []),
+        { organization: '', designation: '', startDate: '', endDate: '', isCurrent: false, responsibilities: '', achievements: '' },
+      ],
+    }));
+  };
+
+  const removeWorkHistoryEntry = (index) => {
+    setFormData(prev => ({
+      ...prev,
+      workHistory: (prev.workHistory || []).filter((_, i) => i !== index),
+    }));
+  };
+
+  const handleWorkHistoryChange = (index, field, value) => {
+    setFormData(prev => {
+      const updated = [...(prev.workHistory || [])];
+      const nextItem = { ...updated[index], [field]: value };
+      if (field === 'isCurrent' && value === true) {
+        nextItem.endDate = '';
+      }
+      updated[index] = nextItem;
+      return { ...prev, workHistory: updated };
+    });
+  };
+
+  const stateOptionsForCountry = getStatesForCountry(formData.country);
+  const cityOptionsForState = getCitiesForState(formData.country, formData.state);
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setIsSubmitting(true);
@@ -413,8 +470,28 @@ export default function EditTeacher() {
       return;
     }
 
+    const workCheck = validateWorkHistory(formData.workHistory || []);
+    if (!workCheck.ok) {
+      setError(workCheck.error);
+      setIsSubmitting(false);
+      return;
+    }
+
+    const finalCountry = formData.country === 'Other'
+      ? (formData.customCountry || '').trim()
+      : (formData.country || '').trim();
+    const resolvedLanguages = normalizeLanguagesInput(formData.languages, formData.otherLanguages);
+
+    if (Array.isArray(formData.languages) && formData.languages.includes('Other') && !(formData.otherLanguages || '').trim()) {
+      setError('Please enter additional language name(s) when Other is selected.');
+      setIsSubmitting(false);
+      return;
+    }
+
     const payload = {
       ...formData,
+      country: finalCountry || 'India',
+      workHistory: workCheck.entries,
       categories: formData.category ? [formData.category] : [], // Map UI category back to array
       exams: formData.exams, // Already an array
       currentlyWorkingIn: formData.currentlyWorkingIn === 'Other' ? formData.otherWorkPlace : formData.currentlyWorkingIn,
@@ -424,10 +501,21 @@ export default function EditTeacher() {
       ]
     };
 
-    // Cleanup
+    if (resolvedLanguages.length > 0) {
+      payload.languages = resolvedLanguages;
+    } else {
+      delete payload.languages;
+    }
+
+    // Cleanup transient UI state (never push aboutDraft via generic PUT)
     delete payload.otherWorkPlace;
     delete payload.class10;
     delete payload.class12;
+    delete payload.customCountry;
+    delete payload.otherLanguages;
+    delete payload.aboutDraft;
+    delete payload.summaryMode;
+    delete payload.summarySourceFingerprint;
 
     try {
       const res = await fetch(`/api/teachers/${id}`, {
@@ -895,40 +983,180 @@ export default function EditTeacher() {
                   </div>
                 </div>
 
+                {/* Structured Work Experience Timeline */}
+                <div className="bg-gray-50 p-5 rounded-xl border border-gray-200 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm font-bold text-gray-800">Detailed Employment Timeline (Optional)</h3>
+                      <p className="text-xs text-gray-600">Add specific organizations, dates, responsibilities, and achievements.</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={addWorkHistoryEntry}
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg bg-blue-600 text-white hover:bg-blue-700"
+                    >
+                      <Plus className="w-3.5 h-3.5" /> Add Role
+                    </button>
+                  </div>
+
+                  {(formData.workHistory || []).map((entry, idx) => (
+                    <div key={idx} className="bg-white p-4 rounded-xl border border-gray-200 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-gray-600 uppercase">Experience #{idx + 1}</span>
+                        <button
+                          type="button"
+                          onClick={() => removeWorkHistoryEntry(idx)}
+                          className="text-xs text-red-600 hover:text-red-800 inline-flex items-center gap-1"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" /> Remove
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <input
+                          type="text"
+                          placeholder="Organization Name *"
+                          value={entry.organization || ''}
+                          onChange={(e) => handleWorkHistoryChange(idx, 'organization', e.target.value)}
+                          className="w-full p-2.5 border border-gray-200 rounded-lg text-sm"
+                        />
+                        <input
+                          type="text"
+                          placeholder="Designation (e.g. Senior Chemistry Lecturer)"
+                          value={entry.designation || ''}
+                          onChange={(e) => handleWorkHistoryChange(idx, 'designation', e.target.value)}
+                          className="w-full p-2.5 border border-gray-200 rounded-lg text-sm"
+                        />
+                        <div>
+                          <label className="block text-[11px] font-semibold text-gray-600 mb-1">Start Month</label>
+                          <input
+                            type="month"
+                            value={entry.startDate || ''}
+                            onChange={(e) => handleWorkHistoryChange(idx, 'startDate', e.target.value)}
+                            className="w-full p-2 border border-gray-200 rounded-lg text-sm"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-semibold text-gray-600 mb-1">End Month</label>
+                          <input
+                            type="month"
+                            disabled={Boolean(entry.isCurrent)}
+                            value={entry.isCurrent ? '' : (entry.endDate || '')}
+                            onChange={(e) => handleWorkHistoryChange(idx, 'endDate', e.target.value)}
+                            className="w-full p-2 border border-gray-200 rounded-lg text-sm disabled:bg-gray-100"
+                          />
+                          <label className="inline-flex items-center gap-1.5 mt-1.5 text-xs text-gray-700 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(entry.isCurrent)}
+                              onChange={(e) => handleWorkHistoryChange(idx, 'isCurrent', e.target.checked)}
+                            />
+                            Currently working here
+                          </label>
+                        </div>
+                      </div>
+                      <input
+                        type="text"
+                        placeholder="Key Responsibilities (optional)"
+                        value={entry.responsibilities || ''}
+                        onChange={(e) => handleWorkHistoryChange(idx, 'responsibilities', e.target.value)}
+                        className="w-full p-2.5 border border-gray-200 rounded-lg text-sm"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Key Achievements (optional)"
+                        value={entry.achievements || ''}
+                        onChange={(e) => handleWorkHistoryChange(idx, 'achievements', e.target.value)}
+                        className="w-full p-2.5 border border-gray-200 rounded-lg text-sm"
+                      />
+                    </div>
+                  ))}
+                </div>
+
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-4">
-                  <FormField
+                  <SearchableComboSelect
                     label="Country"
                     name="country"
                     value={formData.country}
-                    onChange={handleChange}
+                    onChange={(newCountry) =>
+                      setFormData(prev => ({
+                        ...prev,
+                        country: newCountry,
+                        customCountry: newCountry === 'Other' ? prev.customCountry : '',
+                        state: '',
+                        city: '',
+                      }))
+                    }
+                    options={COUNTRY_OPTIONS}
                     required
-                    icon={Globe}
-                    options={[{ value: 'India', label: 'India' }, { value: 'Other', label: 'Other' }]}
                     placeholder="Select Country"
+                    searchPlaceholder="Search country..."
+                    icon={Globe}
                   />
-                  <FormField
+                  {formData.country === 'Other' && (
+                    <FormField
+                      label="Specify Country"
+                      name="customCountry"
+                      value={formData.customCountry}
+                      onChange={handleChange}
+                      required
+                      icon={Globe}
+                      placeholder="Enter country name"
+                    />
+                  )}
+                  <SearchableComboSelect
                     label="Current State"
                     name="state"
                     value={formData.state}
-                    onChange={(e) => {
-                      const newState = e.target.value;
-                      setFormData(prev => ({ ...prev, state: newState, city: '' }));
-                    }}
+                    onChange={(newState) => setFormData(prev => ({ ...prev, state: newState, city: '' }))}
+                    options={stateOptionsForCountry}
                     required
-                    options={STATE_OPTIONS}
+                    allowCustom={stateOptionsForCountry.length === 0}
+                    disabled={!formData.country}
+                    placeholder={stateOptionsForCountry.length > 0 ? 'Select State / UT' : 'Enter State / Province'}
+                    searchPlaceholder="Search state / UT..."
                     icon={MapPin}
                   />
-                  <FormField
+                  <SearchableComboSelect
                     label="Current City"
                     name="city"
                     value={formData.city}
-                    onChange={handleChange}
+                    onChange={(newCity) => setFormData(prev => ({ ...prev, city: newCity }))}
+                    options={cityOptionsForState}
                     required
-                    placeholder={formData.state ? "Select City" : "Select State First"}
-                    options={formData.state ? CITIES_BY_STATE[formData.state] || [] : []}
+                    allowCustom
+                    disabled={!formData.state}
+                    placeholder={formData.state ? 'Select or Type City' : 'Select State First'}
+                    searchPlaceholder="Search or type city..."
                     icon={MapPin}
                   />
                   <FormField label="Native State" name="nativeState" value={formData.nativeState} onChange={handleChange} required options={STATE_OPTIONS} icon={MapPin} />
+                  <div className="md:col-span-2 space-y-4">
+                    <SearchableMultiSelect
+                      label="Languages Known"
+                      options={TEACHER_LANGUAGE_OPTIONS}
+                      selected={formData.languages || []}
+                      onChange={(newLangs) =>
+                        setFormData(prev => ({
+                          ...prev,
+                          languages: newLangs,
+                          otherLanguages: newLangs.includes('Other') ? prev.otherLanguages : '',
+                        }))
+                      }
+                      placeholder="Select Languages Known"
+                      searchPlaceholder="Search languages..."
+                      icon={Languages}
+                    />
+                    {(formData.languages || []).includes('Other') && (
+                      <FormField
+                        label="Specify Other Language(s)"
+                        name="otherLanguages"
+                        value={formData.otherLanguages}
+                        onChange={handleChange}
+                        icon={Languages}
+                        placeholder="e.g. French, Spanish (comma-separated)"
+                      />
+                    )}
+                  </div>
                 </div>
               </div>
             )}
@@ -942,7 +1170,26 @@ export default function EditTeacher() {
                   <FormField label="Demo Video Link" name="teachingVideoLink" value={formData.teachingVideoLink} onChange={handleChange} icon={Upload} />
                 </div>
 
-                <FormField label="About You" name="about" value={formData.about} onChange={handleChange} required rows={4} />
+                <HybridSummaryEditor
+                  teacherId={id}
+                  profileData={{
+                    ...formData,
+                    categories: formData.category ? [formData.category] : formData.categories,
+                    languages: normalizeLanguagesInput(formData.languages, formData.otherLanguages),
+                  }}
+                  approvedSummary={formData.about}
+                  initialDraft={formData.aboutDraft}
+                  initialMode={formData.summaryMode}
+                  savedFingerprint={formData.summarySourceFingerprint}
+                  onApprovedSummaryChange={(nextSummary, nextMode) =>
+                    setFormData(prev => ({
+                      ...prev,
+                      about: nextSummary,
+                      aboutDraft: '',
+                      summaryMode: nextMode || prev.summaryMode,
+                    }))
+                  }
+                />
 
                 <div className="bg-gray-50 p-6 rounded-xl border border-gray-100">
                   <h3 className="text-sm font-bold text-gray-500 uppercase tracking-wider mb-4">Social Links (Optional)</h3>

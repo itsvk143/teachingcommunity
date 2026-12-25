@@ -496,7 +496,7 @@ export default function Dashboard() {
                 onViewPublic={() => router.push(`/teacherspublic/${teacherProfile._id}`)}
                 onViewInbox={() => router.push('/inbox')}
               >
-                <TeacherProfileView teacher={teacherProfile} canViewSalary={true} />
+                <TeacherProfileView teacher={teacherProfile} canViewSalary={true} allowOwnerSummaryEdit={true} />
               </ProfileContextWrapper>
             )}
 
