@@ -3,7 +3,7 @@
 import { signOut, useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import { useState, useEffect, useCallback } from "react";
-import { Briefcase, GraduationCap, Building2, School, Users, LogOut, Plus, Pencil, Trash2, Home, BookOpen, Clock, MapPin, Mail, AlertCircle, RefreshCw } from "lucide-react";
+import { Briefcase, ChevronDown, GraduationCap, Building2, School, Users, LogOut, Plus, Pencil, Trash2, Home, BookOpen, Clock, MapPin, Mail, AlertCircle, RefreshCw } from "lucide-react";
 import TeacherProfileView from "@/components/TeacherProfileView";
 import NonTeacherProfileView from "@/components/NonTeacherProfileView";
 import CoachingProfileView from "@/components/CoachingProfileView";
@@ -63,6 +63,7 @@ export default function Dashboard() {
   const [roleSyncNotice, setRoleSyncNotice] = useState("");
   const [retryProfilesTick, setRetryProfilesTick] = useState(0);
   const [retryActivityTick, setRetryActivityTick] = useState(0);
+  const [applicationsExpanded, setApplicationsExpanded] = useState(false);
 
   const userEmail = session?.user?.email || "";
   const userId = session?.user?.id || "";
@@ -327,31 +328,141 @@ export default function Dashboard() {
     coachingProfile ||
     schoolProfile ||
     consultantProfile;
-  const showApplicationsCard = userApplications.length > 0 || teacherProfile || nonTeacherProfile;
-  const hasSecondaryCards = Boolean(showHomeTuitions || showVacanciesCard || showApplicationsCard || activityLoading);
+  const showApplicationsCard = Boolean(userApplications.length > 0 || teacherProfile || nonTeacherProfile);
+  const hasSecondaryCards = Boolean(showHomeTuitions || showVacanciesCard || (activityLoading && !teacherProfile && !nonTeacherProfile));
 
   return (
     <div className="min-h-screen bg-gray-50/50 py-8 px-4 sm:px-6 lg:px-8 font-sans">
       <div className="max-w-7xl mx-auto space-y-8">
 
-        {/* TOP BAR: Immediate Interactive Header */}
-        <div className="flex flex-col md:flex-row justify-between items-center bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
-          <div className="flex items-center gap-4 mb-4 md:mb-0">
-            <div className="w-12 h-12 rounded-full bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center text-white text-xl font-bold">
+        {/* TOP BAR: Immediate Interactive Header with Collapsible My Applications */}
+        <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4 lg:gap-6 bg-white p-5 sm:p-6 rounded-2xl shadow-sm border border-gray-100">
+          {/* 1. LEFT (Desktop) / TOP (Mobile): Welcome Info */}
+          <div className="flex items-center gap-3.5 sm:gap-4 min-w-0 lg:max-w-[300px] xl:max-w-[340px] lg:min-h-[48px]">
+            <div className="w-12 h-12 rounded-full bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center text-white text-xl font-bold shrink-0">
               {session.user?.name?.charAt(0).toUpperCase() || "U"}
             </div>
-            <div>
-              <h1 className="text-2xl font-bold text-gray-800">Welcome, {session.user?.name}</h1>
-              <p className="text-sm text-gray-500">{session.user?.email}</p>
+            <div className="min-w-0">
+              <h1 className="text-xl sm:text-2xl font-bold text-gray-800 break-words">Welcome, {session.user?.name}</h1>
+              <p className="text-sm text-gray-500 truncate">{session.user?.email}</p>
             </div>
           </div>
 
-          <button
-            onClick={handleLogout}
-            className="flex items-center gap-2 px-5 py-2 rounded-xl text-red-600 bg-red-50 hover:bg-red-100 transition font-medium"
-          >
-            <LogOut className="w-4 h-4" /> Sign Out
-          </button>
+          {/* 2. CENTER (Desktop) / MIDDLE (Mobile): Collapsible My Applications */}
+          {showApplicationsCard && (
+            <section
+              aria-labelledby="my-applications-toggle"
+              className="w-full lg:flex-1 lg:max-w-md xl:max-w-lg lg:mx-auto rounded-xl border border-gray-200/80 bg-gray-50/60"
+            >
+              <div className="flex items-center justify-between gap-2 px-3.5 sm:px-4 py-2 min-h-[48px]">
+                <h2 className="flex-1 min-w-0 m-0">
+                  <button
+                    type="button"
+                    id="my-applications-toggle"
+                    aria-expanded={applicationsExpanded}
+                    aria-controls="my-applications-panel"
+                    onClick={() => setApplicationsExpanded((prev) => !prev)}
+                    className="w-full flex items-center justify-between gap-2 text-left rounded-lg py-1 px-1 -mx-1 hover:bg-white/70 transition focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-1 cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2 min-w-0">
+                      <Briefcase className="w-4 h-4 sm:w-5 sm:h-5 text-indigo-600 shrink-0" aria-hidden="true" />
+                      <span className="font-bold text-gray-800 text-sm sm:text-base truncate">My Applications</span>
+                    </span>
+                    <ChevronDown
+                      className={`w-4 h-4 text-gray-500 shrink-0 transition-transform duration-300 ${applicationsExpanded ? 'rotate-180' : ''}`}
+                      aria-hidden="true"
+                    />
+                  </button>
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => router.push('/vacancies')}
+                  aria-label="Add application"
+                  title="Find Jobs"
+                  className="p-2 rounded-full transition shadow-sm bg-indigo-600 text-white hover:bg-indigo-700 shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-1"
+                >
+                  <Plus className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
+
+              <div
+                id="my-applications-panel"
+                role="region"
+                aria-labelledby="my-applications-toggle"
+                aria-hidden={!applicationsExpanded}
+                className={`grid transition-all duration-300 ease-in-out ${
+                  applicationsExpanded ? 'grid-rows-[1fr] opacity-100 visible' : 'grid-rows-[0fr] opacity-0 invisible'
+                }`}
+              >
+                <div className="overflow-hidden min-h-0">
+                  <div className="px-3.5 sm:px-4 pb-3.5 pt-2 border-t border-gray-200/80 max-h-[340px] overflow-y-auto space-y-3">
+                    {activityLoading ? (
+                      <div data-testid="activity-skeleton" className="space-y-3 animate-pulse">
+                        <div className="h-20 bg-white rounded-xl border border-gray-100" />
+                        <div className="h-20 bg-white rounded-xl border border-gray-100" />
+                      </div>
+                    ) : userApplications.length === 0 ? (
+                      <div className="text-center py-6 px-4 rounded-xl bg-white border border-dashed border-gray-200">
+                        <p className="text-gray-500 text-sm">You haven&apos;t applied to any jobs yet.</p>
+                        <button
+                          type="button"
+                          tabIndex={applicationsExpanded ? undefined : -1}
+                          onClick={() => router.push('/vacancies')}
+                          className="font-semibold text-sm mt-2 text-indigo-600 hover:text-indigo-800"
+                        >
+                          Browse Vacancies
+                        </button>
+                      </div>
+                    ) : (
+                      userApplications.map((app) => (
+                        <div key={app._id} className="group bg-white rounded-xl border border-gray-100 hover:border-indigo-100 hover:shadow-md transition p-3.5 sm:p-4">
+                          <div className="flex justify-between items-start mb-1 gap-2">
+                            <h3 className="font-bold text-gray-800 text-sm truncate min-w-0 flex-1">
+                              {app.vacancyId ? app.vacancyId.jobTitle : 'Deleted Job'}
+                            </h3>
+                            <span className="px-2 py-0.5 rounded-[4px] text-[10px] font-bold uppercase tracking-wide shrink-0 bg-blue-50 text-blue-700">
+                              Applied
+                            </span>
+                          </div>
+                          <p className="text-xs text-gray-500 mb-2 truncate">
+                            {app.vacancyId ? app.vacancyId.companyName : 'Unknown Company'}
+                          </p>
+
+                          <div className="flex items-center justify-between pt-2.5 border-t border-gray-50">
+                            <p className="text-xs text-gray-400 flex items-center gap-1">
+                              <Clock className="w-3 h-3" aria-hidden="true" />
+                              {new Date(app.createdAt).toLocaleDateString()}
+                            </p>
+                            {app.vacancyId && (
+                              <button
+                                type="button"
+                                tabIndex={applicationsExpanded ? undefined : -1}
+                                onClick={() => router.push(`/vacancies/${app.vacancyId._id}`)}
+                                className="text-xs font-medium text-indigo-600 hover:text-indigo-800 transition"
+                              >
+                                View &rarr;
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              </div>
+            </section>
+          )}
+
+          {/* 3. RIGHT (Desktop) / BOTTOM (Mobile): Sign Out */}
+          <div className="w-full lg:w-auto lg:min-h-[48px] flex items-center lg:justify-end shrink-0">
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="w-full sm:w-auto flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-red-600 bg-red-50 hover:bg-red-100 transition font-medium"
+            >
+              <LogOut className="w-4 h-4" aria-hidden="true" /> Sign Out
+            </button>
+          </div>
         </div>
 
         {/* SESSION / PARTIAL LOAD / ROLE SYNC NOTICES */}
@@ -593,8 +704,8 @@ export default function Dashboard() {
 
           </div>
 
-          {/* RIGHT COLUMN: Activity Skeleton while secondary requests load */}
-          {activityLoading && !showHomeTuitions && !showVacanciesCard && !showApplicationsCard && (
+          {/* RIGHT COLUMN: Activity Skeleton while secondary requests load for non-teacher/non-staff accounts */}
+          {activityLoading && !showHomeTuitions && !showVacanciesCard && !teacherProfile && !nonTeacherProfile && (
             <div data-testid="activity-skeleton" className="lg:col-span-1 bg-white p-6 rounded-2xl border border-gray-100 shadow-sm space-y-4 animate-pulse">
               <div className="h-6 w-36 bg-gray-200 rounded" />
               <div className="h-24 bg-gray-100 rounded-xl" />
@@ -803,76 +914,6 @@ export default function Dashboard() {
             </div>
           )}
 
-          {/* RIGHT COLUMN 3: My Applications (Show if has applications or is teacher/staff) */}
-          {(userApplications.length > 0 || teacherProfile || nonTeacherProfile) && (
-            <div className={`lg:col-span-1 ${isParentOrStudent ? 'order-4' : ''} mt-8 lg:mt-0`}>
-              <div className="bg-white rounded-2xl shadow-sm border border-gray-100 flex flex-col h-full">
-                <div className="p-6 border-b flex justify-between items-center">
-                  <div className="flex items-center gap-2">
-                    <Briefcase className="w-5 h-5 text-indigo-600" />
-                    <h3 className="font-bold text-gray-800">My Applications</h3>
-                  </div>
-                  <button
-                    onClick={() => router.push('/vacancies')}
-                    className="p-2 rounded-full transition shadow-sm bg-indigo-600 text-white hover:bg-indigo-700"
-                    title="Find Jobs"
-                  >
-                    <Plus className="w-4 h-4" />
-                  </button>
-                </div>
-
-                <div className="p-6 flex-1 overflow-y-auto max-h-[800px] space-y-4">
-                  {activityLoading ? (
-                    <div data-testid="activity-skeleton" className="space-y-3 animate-pulse">
-                      <div className="h-24 bg-gray-100 rounded-xl" />
-                      <div className="h-24 bg-gray-100 rounded-xl" />
-                    </div>
-                  ) : userApplications.length === 0 ? (
-                    <div className="text-center py-8 px-4 rounded-xl bg-gray-50 border border-dashed border-gray-200">
-                      <p className="text-gray-500 text-sm">You haven&apos;t applied to any jobs yet.</p>
-                      <button
-                        onClick={() => router.push('/vacancies')}
-                        className="font-semibold text-sm mt-2 text-indigo-600 hover:text-indigo-800"
-                      >
-                        Browse Vacancies
-                      </button>
-                    </div>
-                  ) : (
-                    userApplications.map((app) => (
-                      <div key={app._id} className="group bg-white rounded-xl border border-gray-100 hover:border-indigo-100 hover:shadow-md transition p-4">
-                        <div className="flex justify-between items-start mb-1">
-                          <h4 className="font-bold text-gray-800 text-sm truncate w-full pr-2">
-                            {app.vacancyId ? app.vacancyId.jobTitle : 'Deleted Job'}
-                          </h4>
-                          <span className="px-2 py-0.5 rounded-[4px] text-[10px] font-bold uppercase tracking-wide shrink-0 bg-blue-50 text-blue-700">
-                            Applied
-                          </span>
-                        </div>
-                        <p className="text-xs text-gray-500 mb-2 truncate">
-                          {app.vacancyId ? app.vacancyId.companyName : 'Unknown Company'}
-                        </p>
-
-                        <div className="flex items-center justify-between pt-3 border-t border-gray-50">
-                          <p className="text-xs text-gray-400 flex items-center gap-1">
-                            <Clock className="w-3 h-3" />
-                            {new Date(app.createdAt).toLocaleDateString()}
-                          </p>
-                          {app.vacancyId && (
-                            <button
-                              onClick={() => router.push(`/vacancies/${app.vacancyId._id}`)}
-                              className="text-xs font-medium text-indigo-600 hover:text-indigo-800 transition"
-                            >
-                              View &rarr;
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
-            </div>
-          )}
         </div>
       </div>
     </div>
