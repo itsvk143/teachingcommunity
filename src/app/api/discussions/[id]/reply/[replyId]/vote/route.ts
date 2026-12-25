@@ -2,113 +2,158 @@ import { NextResponse } from 'next/server';
 import { isValidObjectId } from 'mongoose';
 import dbConnect from '@/lib/dbConnect';
 import Discussion from '@/model/Discussion';
-import { getServerSession, type AuthOptions } from 'next-auth';
-import { authOptions } from '@/lib/auth';
-import { checkUserSuspension } from '@/lib/security';
-import { canRoleAccessDiscussionCategory } from '@/lib/discussionCategories';
+import { checkUserSuspension, getSessionUser } from '@/lib/security';
+import { canRoleAccessDiscussionCategory, getAllowedDiscussionCategories } from '@/lib/discussionCategories';
+import {
+  DISCUSSION_LIMITS,
+  enforceDiscussionRateLimit,
+  parseJsonBodyWithLimit,
+  serializeVoteResponse,
+} from '@/lib/discussionPrivacy';
 
 export async function POST(
-    req: Request,
-    { params }: { params: Promise<{ id: string; replyId: string }> }
+  req: Request,
+  { params }: { params: Promise<{ id: string; replyId: string }> }
 ) {
-    try {
-        const session = await getServerSession(authOptions as AuthOptions);
-
-        if (!session?.user) {
-            return NextResponse.json(
-                { error: 'Unauthorized: Please log in to vote.' },
-                { status: 401 }
-            );
-        }
-
-        const { id: userId, role, email } = session.user as { id: string; role?: string; email?: string };
-        if (!role || role === 'user') {
-            return NextResponse.json(
-                { error: 'Unauthorized: Complete profile registration to vote.' },
-                { status: 403 }
-            );
-        }
-
-        await dbConnect();
-        const unwrappedParams = await params;
-        const { id, replyId } = unwrappedParams;
-        if (!isValidObjectId(id) || !isValidObjectId(replyId)) {
-            return NextResponse.json({ error: 'Invalid ID' }, { status: 400 });
-        }
-        const body = await req.json();
-        const { action } = body; // 'upvote' or 'downvote'
-
-        if (action !== 'upvote' && action !== 'downvote') {
-            return NextResponse.json({ error: 'Invalid action' }, { status: 400 });
-        }
-
-        const suspension = await checkUserSuspension(userId, email);
-        if (suspension.suspended) {
-            return NextResponse.json(
-                { error: suspension.message || 'Your account is suspended from participating in discussions.' },
-                { status: 403 }
-            );
-        }
-
-        // Fetch the discussion first to find the specific reply
-        const discussion = await Discussion.findById(id);
-
-        if (!discussion) {
-            return NextResponse.json({ error: 'Discussion not found' }, { status: 404 });
-        }
-
-        if (!canRoleAccessDiscussionCategory(role, discussion.category)) {
-            return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-        }
-
-        // Find the reply inside the replies array
-        const reply = discussion.replies.id(replyId);
-
-        if (!reply) {
-            return NextResponse.json({ error: 'Reply not found' }, { status: 404 });
-        }
-
-        const hasUpvoted = reply.upvotes.includes(userId);
-        const hasDownvoted = reply.downvotes.includes(userId);
-
-        if (action === 'upvote') {
-            if (hasUpvoted) {
-                // Toggle off
-                reply.upvotes = reply.upvotes.filter(u => u !== userId);
-            } else {
-                // Add upvote, remove downvote if exists
-                reply.upvotes.push(userId);
-                if (hasDownvoted) {
-                    reply.downvotes = reply.downvotes.filter(u => u !== userId);
-                }
-            }
-        } else if (action === 'downvote') {
-            if (hasDownvoted) {
-                // Toggle off
-                reply.downvotes = reply.downvotes.filter(u => u !== userId);
-            } else {
-                // Add downvote, remove upvote if exists
-                reply.downvotes.push(userId);
-                if (hasUpvoted) {
-                    reply.upvotes = reply.upvotes.filter(u => u !== userId);
-                }
-            }
-        }
-
-        // Save the outer discussion document, which saves the nested subdocument changes
-        await discussion.save();
-
-        return NextResponse.json({
-            message: 'Vote recorded',
-            upvotes: reply.upvotes,
-            downvotes: reply.downvotes
-        });
-
-    } catch (error) {
-        console.error("Vote Reply Error:", error);
-        return NextResponse.json(
-            { error: 'Failed to record vote' },
-            { status: 500 }
-        );
+  try {
+    const sessionUser = await getSessionUser();
+    if (!sessionUser?.id) {
+      return NextResponse.json(
+        { error: 'Unauthorized: Please log in to vote.' },
+        { status: 401 }
+      );
     }
+
+    const { id: userId, role, email } = sessionUser;
+    if (!role || role === 'user') {
+      return NextResponse.json(
+        { error: 'Forbidden: Complete profile registration to vote.' },
+        { status: 403 }
+      );
+    }
+
+    if (!enforceDiscussionRateLimit('vote', req, userId)) {
+      return NextResponse.json(
+        { error: 'Too many vote requests. Please slow down.' },
+        { status: 429 }
+      );
+    }
+
+    const { id, replyId } = await params;
+    if (!isValidObjectId(id) || !isValidObjectId(replyId)) {
+      return NextResponse.json({ error: 'Invalid ID.' }, { status: 400 });
+    }
+
+    const parsedBody = await parseJsonBodyWithLimit(req, DISCUSSION_LIMITS.MAX_VOTE_BODY_BYTES);
+    if (!parsedBody.ok) {
+      return NextResponse.json({ error: parsedBody.error }, { status: parsedBody.status });
+    }
+
+    const action = parsedBody.data.action;
+    if (action !== 'upvote' && action !== 'downvote') {
+      return NextResponse.json({ error: 'Invalid action.' }, { status: 400 });
+    }
+
+    await dbConnect();
+    const suspension = await checkUserSuspension(userId, email);
+    if (suspension.suspended) {
+      return NextResponse.json(
+        { error: suspension.message || 'Your account is suspended from participating in discussions.' },
+        { status: 403 }
+      );
+    }
+
+    const categoryScope =
+      role === 'admin' ? {} : { category: { $in: getAllowedDiscussionCategories(role) } };
+
+    // Concurrency-safe atomic positional updates using $elemMatch + $addToSet / $pull
+    type ReplyVoteDoc = {
+      replies?: Array<{ _id?: unknown; upvotes?: string[]; downvotes?: string[] }>;
+    };
+    let updatedDoc: ReplyVoteDoc | null = null;
+
+    if (action === 'upvote') {
+      updatedDoc = (await Discussion.findOneAndUpdate(
+        {
+          _id: id,
+          ...categoryScope,
+          replies: { $elemMatch: { _id: replyId, upvotes: userId } },
+        },
+        { $pull: { 'replies.$.upvotes': userId } },
+        { new: true, projection: { 'replies._id': 1, 'replies.upvotes': 1, 'replies.downvotes': 1 } }
+      ).lean()) as ReplyVoteDoc | null;
+
+      if (!updatedDoc) {
+        updatedDoc = (await Discussion.findOneAndUpdate(
+          {
+            _id: id,
+            ...categoryScope,
+            replies: { $elemMatch: { _id: replyId, upvotes: { $ne: userId } } },
+          },
+          {
+            $addToSet: { 'replies.$.upvotes': userId },
+            $pull: { 'replies.$.downvotes': userId },
+          },
+          { new: true, projection: { 'replies._id': 1, 'replies.upvotes': 1, 'replies.downvotes': 1 } }
+        ).lean()) as ReplyVoteDoc | null;
+      }
+    } else {
+      updatedDoc = (await Discussion.findOneAndUpdate(
+        {
+          _id: id,
+          ...categoryScope,
+          replies: { $elemMatch: { _id: replyId, downvotes: userId } },
+        },
+        { $pull: { 'replies.$.downvotes': userId } },
+        { new: true, projection: { 'replies._id': 1, 'replies.upvotes': 1, 'replies.downvotes': 1 } }
+      ).lean()) as ReplyVoteDoc | null;
+
+      if (!updatedDoc) {
+        updatedDoc = (await Discussion.findOneAndUpdate(
+          {
+            _id: id,
+            ...categoryScope,
+            replies: { $elemMatch: { _id: replyId, downvotes: { $ne: userId } } },
+          },
+          {
+            $addToSet: { 'replies.$.downvotes': userId },
+            $pull: { 'replies.$.upvotes': userId },
+          },
+          { new: true, projection: { 'replies._id': 1, 'replies.upvotes': 1, 'replies.downvotes': 1 } }
+        ).lean()) as ReplyVoteDoc | null;
+      }
+    }
+
+    let reply = updatedDoc?.replies?.find((r) => String(r._id) === String(replyId));
+
+    if (!reply) {
+      const checkDoc = (await Discussion.findById(id)
+        .select('category replies._id replies.upvotes replies.downvotes')
+        .lean()) as {
+        category?: string;
+        replies?: Array<{ _id?: unknown; upvotes?: string[]; downvotes?: string[] }>;
+      } | null;
+
+      if (!checkDoc) {
+        return NextResponse.json({ error: 'Discussion not found.' }, { status: 404 });
+      }
+      if (!canRoleAccessDiscussionCategory(role, checkDoc.category)) {
+        return NextResponse.json({ error: 'Forbidden.' }, { status: 403 });
+      }
+      reply = checkDoc.replies?.find((r) => String(r._id) === String(replyId));
+      if (!reply) {
+        return NextResponse.json({ error: 'Reply not found.' }, { status: 404 });
+      }
+    }
+
+    return NextResponse.json(
+      serializeVoteResponse(reply.upvotes, reply.downvotes, userId)
+    );
+  } catch (error) {
+    console.error('Vote Reply Error:', (error as Error).message);
+    return NextResponse.json(
+      { error: 'Failed to record vote.' },
+      { status: 500 }
+    );
+  }
 }

@@ -1,31 +1,48 @@
 "use client";
 
 import { useState } from "react";
-import { useSession } from "next-auth/react";
 import Link from "next/link";
-import { MessageSquare, Plus, Clock, ThumbsUp, ThumbsDown } from "lucide-react";
+import { MessageSquare, Plus, Clock, ThumbsUp, ThumbsDown, AlertCircle, ChevronLeft, ChevronRight } from "lucide-react";
+import { getCategoryDisplayLabel } from "@/lib/discussionCategories";
 
-export default function DiscussionClient({ initialDiscussions, allowedCategories, isUnregistered }) {
-    const { data: session } = useSession();
-    const [discussions, setDiscussions] = useState(initialDiscussions);
+const DEFAULT_PAGINATION = {
+    page: 1,
+    limit: 20,
+    total: 0,
+    totalPages: 1,
+    hasNextPage: false,
+    hasPreviousPage: false,
+};
+
+export default function DiscussionClient({ initialDiscussions, initialPagination, allowedCategories, isUnregistered }) {
+    const [discussions, setDiscussions] = useState(initialDiscussions || []);
+    const [pagination, setPagination] = useState(initialPagination || DEFAULT_PAGINATION);
     const [loading, setLoading] = useState(false);
+    const [fetchError, setFetchError] = useState(null);
     const [activeCategory, setActiveCategory] = useState("All");
 
-    const fetchDiscussions = async (category) => {
+    const fetchDiscussions = async (category, page = 1) => {
         setActiveCategory(category);
         setLoading(true);
+        setFetchError(null);
         try {
-            const url = category === "All"
-                ? "/api/discussions"
-                : `/api/discussions?category=${encodeURIComponent(category)}`;
+            const params = new URLSearchParams();
+            if (category !== "All") params.set("category", category);
+            params.set("page", String(page));
+            params.set("limit", String(pagination.limit || 20));
 
-            const res = await fetch(url);
-            if (res.ok) {
-                const data = await res.json();
-                setDiscussions(data);
+            const res = await fetch(`/api/discussions?${params.toString()}`);
+            const body = await res.json().catch(() => null);
+            if (!res.ok) {
+                throw new Error(body?.error || "Failed to load discussions. Please try again.");
+            }
+            const items = Array.isArray(body) ? body : (body?.data || body?.discussions || []);
+            setDiscussions(items);
+            if (body?.pagination) {
+                setPagination(body.pagination);
             }
         } catch (error) {
-            console.error("Failed to load discussions", error);
+            setFetchError(error?.message || "Failed to load discussions. Please try again.");
         } finally {
             setLoading(false);
         }
@@ -89,17 +106,34 @@ export default function DiscussionClient({ initialDiscussions, allowedCategories
                     {allowedCategories.map((cat) => (
                         <button
                             key={cat}
-                            onClick={() => fetchDiscussions(cat)}
+                            onClick={() => fetchDiscussions(cat, 1)}
                             disabled={loading}
                             className={`whitespace-nowrap px-5 py-2.5 rounded-full text-sm font-bold transition-all duration-200 shadow-sm disabled:opacity-70 ${activeCategory === cat
-                                    ? "bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-blue-200 border-transparent transition-none"
-                                    : "bg-white border border-gray-200 text-gray-600 hover:bg-gray-50 hover:border-gray-300 hover:text-gray-900 cursor-pointer"
-                                }`}
+                                ? "bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-blue-200 border-transparent transition-none"
+                                : "bg-white border border-gray-200 text-gray-600 hover:bg-gray-50 hover:border-gray-300 hover:text-gray-900 cursor-pointer"
+                            }`}
                         >
-                            {cat}
+                            {cat === "All" ? "All" : getCategoryDisplayLabel(cat)}
                         </button>
                     ))}
                 </div>
+
+                {/* Error State */}
+                {fetchError && (
+                    <div role="alert" className="mb-6 bg-red-50 border border-red-200 text-red-700 px-5 py-4 rounded-2xl flex items-center justify-between gap-4">
+                        <div className="flex items-center gap-2 text-sm font-medium">
+                            <AlertCircle className="w-5 h-5 shrink-0" />
+                            <span>{fetchError}</span>
+                        </div>
+                        <button
+                            type="button"
+                            onClick={() => fetchDiscussions(activeCategory, pagination.page || 1)}
+                            className="px-4 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded-full text-xs font-bold shrink-0"
+                        >
+                            Retry
+                        </button>
+                    </div>
+                )}
 
                 {/* Discussions List */}
                 {loading ? (
@@ -110,68 +144,96 @@ export default function DiscussionClient({ initialDiscussions, allowedCategories
                         </div>
                         <p className="mt-6 text-gray-500 font-medium text-lg">Loading discussions...</p>
                     </div>
-                ) : discussions.length > 0 ? (
-                    <div className="flex flex-col gap-4">
-                        {discussions.map((doc) => (
-                            <Link
-                                href={`/discussion/${doc._id}`}
-                                key={doc._id}
-                                className="block p-6 bg-white rounded-3xl border border-gray-100 shadow-sm hover:shadow-[0_8px_30px_rgb(0,0,0,0.06)] transition-all duration-300 group hover:-translate-y-1 relative overflow-hidden"
-                            >
-                                {/* Decorative accent line */}
-                                <div className="absolute top-0 left-0 w-1.5 h-full bg-gradient-to-b from-blue-400 to-indigo-600 opacity-0 group-hover:opacity-100 transition-opacity duration-300 rounded-l-3xl"></div>
+                ) : fetchError ? null : discussions.length > 0 ? (
+                    <>
+                        <div className="flex flex-col gap-4">
+                            {discussions.map((doc) => (
+                                <Link
+                                    href={`/discussion/${doc._id}`}
+                                    key={doc._id}
+                                    className="block p-6 bg-white rounded-3xl border border-gray-100 shadow-sm hover:shadow-[0_8px_30px_rgb(0,0,0,0.06)] transition-all duration-300 group hover:-translate-y-1 relative overflow-hidden"
+                                >
+                                    <div className="absolute top-0 left-0 w-1.5 h-full bg-gradient-to-b from-blue-400 to-indigo-600 opacity-0 group-hover:opacity-100 transition-opacity duration-300 rounded-l-3xl"></div>
 
-                                <div className="flex flex-col sm:flex-row gap-6 justify-between sm:items-start pl-2">
-                                    <div className="flex-1">
-                                        <div className="flex items-center gap-3 mb-3">
-                                            <span className="inline-flex px-3 py-1 rounded-full text-[11px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-100 uppercase tracking-widest">
-                                                {doc.category}
-                                            </span>
-                                            <span className="text-xs text-gray-400 flex items-center gap-1.5 font-medium">
-                                                <Clock size={14} className="text-gray-300" />
-                                                {new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' }).format(new Date(doc.createdAt))}
-                                            </span>
-                                        </div>
-                                        <h2 className="text-2xl font-bold text-gray-900 group-hover:text-blue-600 transition-colors mb-3 leading-tight pr-4">
-                                            {doc.title}
-                                        </h2>
-                                        <p className="text-gray-600 line-clamp-2 text-sm leading-relaxed mb-5 pr-4">
-                                            {doc.content}
-                                        </p>
-                                        <div className="flex items-center gap-3 text-sm text-gray-500">
-                                            <div className="w-8 h-8 rounded-full bg-gradient-to-br from-blue-100 to-indigo-100 text-blue-700 flex items-center justify-center font-bold text-xs shadow-sm border border-white">
-                                                {doc.authorName?.charAt(0)?.toUpperCase() || "U"}
-                                            </div>
-                                            <div className="flex flex-col">
-                                                <span className="font-bold text-gray-800 leading-none mb-1">{doc.authorName || 'Anonymous'}</span>
-                                                <span className="text-gray-400 text-[10px] uppercase tracking-wider font-semibold leading-none">
-                                                    {doc.authorRole || 'User'}
+                                    <div className="flex flex-col sm:flex-row gap-6 justify-between sm:items-start pl-2">
+                                        <div className="flex-1">
+                                            <div className="flex items-center gap-3 mb-3">
+                                                <span className="inline-flex px-3 py-1 rounded-full text-[11px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-100 uppercase tracking-widest">
+                                                    {getCategoryDisplayLabel(doc.category)}
                                                 </span>
+                                                <span className="text-xs text-gray-400 flex items-center gap-1.5 font-medium">
+                                                    <Clock size={14} className="text-gray-300" />
+                                                    {new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' }).format(new Date(doc.createdAt))}
+                                                </span>
+                                                {doc.isEdited && (
+                                                    <span className="text-[11px] text-gray-400 font-medium">(edited)</span>
+                                                )}
+                                            </div>
+                                            <h2 className="text-2xl font-bold text-gray-900 group-hover:text-blue-600 transition-colors mb-3 leading-tight pr-4">
+                                                {doc.title}
+                                            </h2>
+                                            <p className="text-gray-600 line-clamp-2 text-sm leading-relaxed mb-5 pr-4">
+                                                {doc.content}
+                                            </p>
+                                            <div className="flex items-center gap-3 text-sm text-gray-500">
+                                                <div className="w-8 h-8 rounded-full bg-gradient-to-br from-blue-100 to-indigo-100 text-blue-700 flex items-center justify-center font-bold text-xs shadow-sm border border-white">
+                                                    {doc.authorName?.charAt(0)?.toUpperCase() || "U"}
+                                                </div>
+                                                <div className="flex flex-col">
+                                                    <span className="font-bold text-gray-800 leading-none mb-1">{doc.authorName || 'Anonymous'}</span>
+                                                    <span className="text-gray-400 text-[10px] uppercase tracking-wider font-semibold leading-none">
+                                                        {doc.authorRole || 'User'}
+                                                    </span>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <div className="flex sm:flex-col items-center sm:items-end justify-between sm:justify-center gap-4 pt-5 sm:pt-0 sm:pl-8 sm:border-l sm:border-gray-100 border-t sm:border-t-0 border-gray-100 min-w-[140px] mt-2 sm:mt-0">
+                                            <div className="flex flex-col items-center bg-slate-50 group-hover:bg-blue-50/40 transition-colors px-6 py-3 rounded-2xl border border-gray-100 min-w-[100px]">
+                                                <span className="text-2xl font-black text-gray-700 group-hover:text-blue-700 transition-colors">{doc.replyCount || 0}</span>
+                                                <span className="text-[10px] text-gray-400 font-bold uppercase tracking-widest mt-0.5">Replies</span>
+                                            </div>
+
+                                            <div className="flex gap-5 sm:w-full sm:justify-center text-gray-500 mt-1">
+                                                <div className="flex items-center gap-1.5 group/vote" title="Upvotes">
+                                                    <ThumbsUp size={16} className={doc.userVote === 'upvote' ? 'fill-green-500 text-green-500' : 'text-gray-300 group-hover/vote:text-green-500 transition-colors'} />
+                                                    <span className={`text-sm font-bold ${doc.userVote === 'upvote' ? 'text-green-600' : 'text-gray-400'}`}>{doc.upvoteCount ?? 0}</span>
+                                                </div>
+                                                <div className="flex items-center gap-1.5 group/vote" title="Downvotes">
+                                                    <ThumbsDown size={16} className={doc.userVote === 'downvote' ? 'fill-red-500 text-red-500' : 'text-gray-300 group-hover/vote:text-red-500 transition-colors'} />
+                                                    <span className={`text-sm font-bold ${doc.userVote === 'downvote' ? 'text-red-600' : 'text-gray-400'}`}>{doc.downvoteCount ?? 0}</span>
+                                                </div>
                                             </div>
                                         </div>
                                     </div>
+                                </Link>
+                            ))}
+                        </div>
 
-                                    <div className="flex sm:flex-col items-center sm:items-end justify-between sm:justify-center gap-4 pt-5 sm:pt-0 sm:pl-8 sm:border-l sm:border-gray-100 border-t sm:border-t-0 border-gray-100 min-w-[140px] mt-2 sm:mt-0">
-                                        <div className="flex flex-col items-center bg-slate-50 group-hover:bg-blue-50/40 transition-colors px-6 py-3 rounded-2xl border border-gray-100 min-w-[100px]">
-                                            <span className="text-2xl font-black text-gray-700 group-hover:text-blue-700 transition-colors">{doc.replyCount || 0}</span>
-                                            <span className="text-[10px] text-gray-400 font-bold uppercase tracking-widest mt-0.5">Replies</span>
-                                        </div>
-
-                                        <div className="flex gap-5 sm:w-full sm:justify-center text-gray-500 mt-1">
-                                            <div className="flex items-center gap-1.5 group/vote" title="Upvotes">
-                                                <ThumbsUp size={16} className={(doc.upvotes || []).includes(session?.user?.id) ? 'fill-green-500 text-green-500' : 'text-gray-300 group-hover/vote:text-green-500 transition-colors'} />
-                                                <span className={`text-sm font-bold ${(doc.upvotes || []).includes(session?.user?.id) ? 'text-green-600' : 'text-gray-400'}`}>{(doc.upvotes || []).length}</span>
-                                            </div>
-                                            <div className="flex items-center gap-1.5 group/vote" title="Downvotes">
-                                                <ThumbsDown size={16} className={(doc.downvotes || []).includes(session?.user?.id) ? 'fill-red-500 text-red-500' : 'text-gray-300 group-hover/vote:text-red-500 transition-colors'} />
-                                                <span className={`text-sm font-bold ${(doc.downvotes || []).includes(session?.user?.id) ? 'text-red-600' : 'text-gray-400'}`}>{(doc.downvotes || []).length}</span>
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
-                            </Link>
-                        ))}
-                    </div>
+                        {pagination.totalPages > 1 && (
+                            <div className="mt-8 flex items-center justify-between bg-white rounded-2xl border border-gray-100 px-5 py-3 shadow-sm">
+                                <button
+                                    type="button"
+                                    disabled={!pagination.hasPreviousPage || loading}
+                                    onClick={() => fetchDiscussions(activeCategory, (pagination.page || 1) - 1)}
+                                    className="inline-flex items-center gap-1 px-4 py-2 rounded-full text-sm font-bold text-gray-700 bg-gray-50 hover:bg-gray-100 disabled:opacity-40 disabled:pointer-events-none"
+                                >
+                                    <ChevronLeft className="w-4 h-4" /> Previous
+                                </button>
+                                <span className="text-sm font-semibold text-gray-600">
+                                    Page {pagination.page} of {pagination.totalPages} ({pagination.total} topics)
+                                </span>
+                                <button
+                                    type="button"
+                                    disabled={!pagination.hasNextPage || loading}
+                                    onClick={() => fetchDiscussions(activeCategory, (pagination.page || 1) + 1)}
+                                    className="inline-flex items-center gap-1 px-4 py-2 rounded-full text-sm font-bold text-gray-700 bg-gray-50 hover:bg-gray-100 disabled:opacity-40 disabled:pointer-events-none"
+                                >
+                                    Next <ChevronRight className="w-4 h-4" />
+                                </button>
+                            </div>
+                        )}
+                    </>
                 ) : (
                     <div className="py-24 text-center bg-white rounded-3xl border border-gray-100 shadow-sm relative overflow-hidden">
                         <div className="absolute top-0 left-0 w-full h-2 bg-gradient-to-r from-blue-400 to-indigo-500"></div>

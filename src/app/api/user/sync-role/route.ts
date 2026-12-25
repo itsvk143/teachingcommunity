@@ -12,7 +12,7 @@ import { requireAuth, upgradeUserRoleSafely } from '@/lib/security';
 
 export async function POST() {
   try {
-    const { user: sessionUser, error } = await requireAuth();
+    const { user: sessionUser, error } = await requireAuth({ checkSuspension: true });
     if (error) return error;
     await dbConnect();
 
@@ -35,19 +35,23 @@ export async function POST() {
 
     let newRole = 'user';
 
-    if (await Consultant.findOne({ owner_user_id: userId })) {
+    const orgFilter = userEmail
+      ? { $or: [{ owner_user_id: userId }, { email: userEmail }] }
+      : { owner_user_id: userId };
+
+    if (await Consultant.findOne(orgFilter).select('_id').lean()) {
       newRole = 'consultant';
-    } else if (await Coaching.findOne({ owner_user_id: userId })) {
+    } else if (await Coaching.findOne(orgFilter).select('_id').lean()) {
       newRole = 'coaching';
-    } else if (await School.findOne({ owner_user_id: userId })) {
+    } else if (await School.findOne(orgFilter).select('_id').lean()) {
       newRole = 'school';
-    } else if (userEmail && (await Teacher.findOne({ email: userEmail }))) {
+    } else if (userEmail && (await Teacher.findOne({ email: userEmail }).select('_id').lean())) {
       newRole = 'teacher';
-    } else if (userEmail && (await NonTeacher.findOne({ email: userEmail }))) {
+    } else if (userEmail && (await NonTeacher.findOne({ email: userEmail }).select('_id').lean())) {
       newRole = 'non-teacher';
-    } else if (userEmail && (await ParentProfile.findOne({ userEmail }))) {
+    } else if (userEmail && (await ParentProfile.findOne({ userEmail }).select('_id').lean())) {
       newRole = 'parent';
-    } else if (userEmail && (await StudentProfile.findOne({ userEmail }))) {
+    } else if (userEmail && (await StudentProfile.findOne({ userEmail }).select('_id').lean())) {
       newRole = 'student';
     }
 

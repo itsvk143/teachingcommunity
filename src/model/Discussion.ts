@@ -1,6 +1,24 @@
 import mongoose, { Document, Schema, Model, Types } from "mongoose";
 import { DISCUSSION_CATEGORIES } from "@/lib/discussionCategories";
 
+export const DISCUSSION_REPORT_REASONS = [
+    "spam",
+    "harassment",
+    "misinformation",
+    "off_topic",
+    "pii_exposure",
+    "other",
+] as const;
+
+export const MAX_REPORTS_PER_TARGET = 25;
+
+export interface IDiscussionReport {
+    reporterId: string;
+    reason: (typeof DISCUSSION_REPORT_REASONS)[number];
+    details?: string;
+    createdAt: Date;
+}
+
 export interface IReply extends Document {
     _id: Types.ObjectId;
     content: string;
@@ -10,7 +28,11 @@ export interface IReply extends Document {
     authorEmail: string;
     upvotes: string[];
     downvotes: string[];
+    isEdited?: boolean;
+    editedAt?: Date | null;
+    reports?: IDiscussionReport[];
     createdAt: Date;
+    updatedAt?: Date;
 }
 
 export interface IDiscussion extends Document {
@@ -24,9 +46,26 @@ export interface IDiscussion extends Document {
     replies: Types.DocumentArray<IReply>;
     upvotes: string[];
     downvotes: string[];
+    isEdited?: boolean;
+    editedAt?: Date | null;
+    reports?: IDiscussionReport[];
     createdAt: Date;
     updatedAt: Date;
 }
+
+const ReportSchema = new Schema<IDiscussionReport>(
+    {
+        reporterId: { type: String, required: true },
+        reason: {
+            type: String,
+            enum: DISCUSSION_REPORT_REASONS,
+            required: true,
+        },
+        details: { type: String, trim: true, maxlength: 300, default: "" },
+        createdAt: { type: Date, default: Date.now },
+    },
+    { _id: false }
+);
 
 const ReplySchema: Schema<IReply> = new Schema(
     {
@@ -37,6 +76,9 @@ const ReplySchema: Schema<IReply> = new Schema(
         authorRole: { type: String, default: "user" },
         upvotes: { type: [String], default: [] },
         downvotes: { type: [String], default: [] },
+        isEdited: { type: Boolean, default: false },
+        editedAt: { type: Date, default: null },
+        reports: { type: [ReportSchema], default: undefined },
     },
     { timestamps: true }
 );
@@ -57,11 +99,20 @@ const DiscussionSchema: Schema<IDiscussion> = new Schema(
         authorRole: { type: String, default: "user" },
         upvotes: { type: [String], default: [] },
         downvotes: { type: [String], default: [] },
+        isEdited: { type: Boolean, default: false },
+        editedAt: { type: Date, default: null },
+        reports: { type: [ReportSchema], default: undefined },
         replies: { type: [ReplySchema], default: [] },
     },
-    { timestamps: true }
+    { timestamps: true, autoIndex: false }
 );
 
-const Discussion: Model<IDiscussion> = mongoose.models.Discussion || mongoose.model<IDiscussion>("Discussion", DiscussionSchema);
+// Declared with autoIndex: false so production Atlas M0 indexes are NEVER auto-created without approval.
+// Evaluated individually in staging via explain('executionStats').
+DiscussionSchema.index({ category: 1, createdAt: -1, _id: -1 });
+DiscussionSchema.index({ createdAt: -1, _id: -1 });
+
+const Discussion: Model<IDiscussion> =
+    mongoose.models.Discussion || mongoose.model<IDiscussion>("Discussion", DiscussionSchema);
 
 export default Discussion;

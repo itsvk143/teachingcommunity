@@ -3,6 +3,7 @@ import { getSiteUrl } from '@/lib/siteUrl';
 
 export default function sitemap(): MetadataRoute.Sitemap {
   const baseUrl = getSiteUrl();
+  // Authenticated-only sections such as /discussion are intentionally excluded from public sitemap
   const publicRoutes = [
     '',
     '/teacherspublic',
@@ -12,7 +13,6 @@ export default function sitemap(): MetadataRoute.Sitemap {
     '/consultants',
     '/vacancies',
     '/hometuition',
-    '/discussion',
     '/library',
     '/contact',
     '/terms',

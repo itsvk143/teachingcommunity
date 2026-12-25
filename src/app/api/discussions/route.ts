@@ -1,148 +1,207 @@
 import { NextResponse } from 'next/server';
 import dbConnect from '@/lib/dbConnect';
 import Discussion from '@/model/Discussion';
-import { getServerSession, type AuthOptions } from 'next-auth';
-import { authOptions } from '@/lib/auth';
-import { checkUserSuspension } from '@/lib/security';
+import { checkUserSuspension, getSessionUser } from '@/lib/security';
 import {
-    canRoleAccessDiscussionCategory,
-    getAllowedDiscussionCategories,
-    isValidDiscussionCategory,
+  canRoleAccessDiscussionCategory,
+  getAllowedDiscussionCategories,
+  isValidDiscussionCategory,
 } from '@/lib/discussionCategories';
+import {
+  DISCUSSION_LIMITS,
+  buildDiscussionViewer,
+  enforceDiscussionRateLimit,
+  parseBoundedPagination,
+  parseJsonBodyWithLimit,
+  serializeDiscussionDetail,
+  serializeDiscussionSummary,
+  validateDiscussionCreatePayload,
+} from '@/lib/discussionPrivacy';
 
-// GET all discussions
+// GET discussions with server-side pagination, strict max limit (50), deterministic sort & allowlisted serialization
 export async function GET(req: Request) {
-    try {
-        const session = await getServerSession(authOptions as AuthOptions);
-        const userRole = (session?.user as { role?: string })?.role;
-        const isUnregistered = !session || !userRole || userRole === 'user';
-
-        if (isUnregistered) {
-            return NextResponse.json(
-                { error: 'Unauthorized: Complete registration to view discussions.' },
-                { status: 403 }
-            );
-        }
-
-        await dbConnect();
-
-        const { searchParams } = new URL(req.url);
-        const requestedCategory = searchParams.get('category');
-
-        const query: Record<string, unknown> = {};
-
-        if (userRole !== 'admin') {
-            const allowed = getAllowedDiscussionCategories(userRole);
-            if (requestedCategory && requestedCategory !== 'All') {
-                if (allowed.includes(requestedCategory)) {
-                    query.category = requestedCategory;
-                } else {
-                    query.category = { $in: allowed };
-                }
-            } else {
-                query.category = { $in: allowed };
-            }
-        } else if (requestedCategory && requestedCategory !== 'All') {
-            query.category = requestedCategory;
-        }
-
-        const discussions = await Discussion.find(query)
-            .sort({ createdAt: -1 })
-            .lean();
-
-        const mapped = discussions.map((d) => {
-            const dRecord = { ...(d as Record<string, unknown>) };
-            const replyCount = Array.isArray(dRecord.replies) ? dRecord.replies.length : 0;
-            delete dRecord.replies;
-            return {
-                ...dRecord,
-                replyCount,
-            };
-        });
-
-        return NextResponse.json(mapped);
-    } catch (error) {
-        console.error("Fetch Discussions Error:", error);
-        return NextResponse.json(
-            { error: 'Failed to fetch discussions' },
-            { status: 500 }
-        );
+  try {
+    const sessionUser = await getSessionUser();
+    if (!sessionUser?.id) {
+      return NextResponse.json(
+        { error: 'Unauthorized: Please log in to view discussions.' },
+        { status: 401 }
+      );
     }
+
+    const userRole = sessionUser.role;
+    if (!userRole || userRole === 'user') {
+      return NextResponse.json(
+        { error: 'Forbidden: Complete profile registration to view discussions.' },
+        { status: 403 }
+      );
+    }
+
+    if (!enforceDiscussionRateLimit('list', req, sessionUser.id)) {
+      return NextResponse.json(
+        { error: 'Too many requests. Please wait a moment and try again.' },
+        { status: 429 }
+      );
+    }
+
+    await dbConnect();
+    const suspension = await checkUserSuspension(sessionUser.id, sessionUser.email);
+    if (suspension.suspended) {
+      return NextResponse.json(
+        { error: suspension.message || 'Your account is suspended from accessing discussions.' },
+        { status: 403 }
+      );
+    }
+
+    const { searchParams } = new URL(req.url);
+    const requestedCategory = searchParams.get('category')?.trim();
+    const { page, limit, skip } = parseBoundedPagination(
+      searchParams.get('page'),
+      searchParams.get('limit'),
+      DISCUSSION_LIMITS.DEFAULT_PAGE_SIZE,
+      DISCUSSION_LIMITS.MAX_PAGE_SIZE
+    );
+
+    const query: Record<string, unknown> = {};
+
+    if (userRole !== 'admin') {
+      const allowed = getAllowedDiscussionCategories(userRole);
+      if (requestedCategory && requestedCategory !== 'All') {
+        if (allowed.includes(requestedCategory)) {
+          query.category = requestedCategory;
+        } else {
+          return NextResponse.json(
+            { error: 'Forbidden: You do not have access to this category.' },
+            { status: 403 }
+          );
+        }
+      } else {
+        query.category = { $in: allowed };
+      }
+    } else if (requestedCategory && requestedCategory !== 'All') {
+      if (!isValidDiscussionCategory(requestedCategory)) {
+        return NextResponse.json(
+          { error: 'Invalid discussion category filter.' },
+          { status: 400 }
+        );
+      }
+      query.category = requestedCategory;
+    }
+
+    const [discussions, total] = await Promise.all([
+      Discussion.find(query)
+        .select('title content category authorId authorName authorRole upvotes downvotes isEdited editedAt createdAt updatedAt replies._id')
+        .sort({ createdAt: -1, _id: -1 })
+        .skip(skip)
+        .limit(limit)
+        .lean(),
+      Discussion.countDocuments(query),
+    ]);
+
+    const viewer = buildDiscussionViewer(sessionUser, false);
+    const mapped = discussions.map((doc) => serializeDiscussionSummary(doc, viewer));
+    const totalPages = Math.max(1, Math.ceil(total / limit));
+
+    return NextResponse.json({
+      success: true,
+      data: mapped,
+      discussions: mapped,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages,
+        hasNextPage: page < totalPages,
+        hasPreviousPage: page > 1,
+      },
+    });
+  } catch (error) {
+    console.error('Fetch Discussions Error:', (error as Error).message);
+    return NextResponse.json(
+      { error: 'Failed to fetch discussions.' },
+      { status: 500 }
+    );
+  }
 }
 
 // POST a new discussion
 export async function POST(req: Request) {
-    try {
-        const session = await getServerSession(authOptions as AuthOptions);
-
-        if (!session?.user) {
-            return NextResponse.json(
-                { error: 'Unauthorized: Please log in to post a discussion.' },
-                { status: 401 }
-            );
-        }
-
-        const { role, id, email, name } = session.user as { role: string; id: string; email: string; name: string };
-        if (!role || role === 'user') {
-            return NextResponse.json(
-                { error: 'Unauthorized: Complete profile registration before creating discussions.' },
-                { status: 403 }
-            );
-        }
-
-        await dbConnect();
-        const body = await req.json();
-
-        const title = typeof body?.title === 'string' ? body.title.trim() : '';
-        const content = typeof body?.content === 'string' ? body.content.trim() : '';
-        const category = typeof body?.category === 'string' ? body.category.trim() : '';
-
-        if (!title || !content || !category) {
-            return NextResponse.json(
-                { error: 'Title, content, and category are required.' },
-                { status: 400 }
-            );
-        }
-
-        if (!isValidDiscussionCategory(category)) {
-            return NextResponse.json(
-                { error: 'Invalid discussion category.' },
-                { status: 400 }
-            );
-        }
-
-        if (!canRoleAccessDiscussionCategory(role, category)) {
-            return NextResponse.json(
-                { error: 'Forbidden: Your account role cannot post in this category.' },
-                { status: 403 }
-            );
-        }
-
-        const suspension = await checkUserSuspension(id, email);
-        if (suspension.suspended) {
-            return NextResponse.json(
-                { error: suspension.message || 'Your account is suspended from participating in discussions.' },
-                { status: 403 }
-            );
-        }
-
-        const newDiscussion = await Discussion.create({
-            title,
-            content,
-            category,
-            authorId: id,
-            authorEmail: email,
-            authorName: name || 'Anonymous',
-            authorRole: role,
-            replies: []
-        });
-
-        return NextResponse.json(newDiscussion, { status: 201 });
-    } catch (error) {
-        console.error("Create Discussion Error:", error);
-        return NextResponse.json(
-            { error: 'Failed to create discussion' },
-            { status: 500 }
-        );
+  try {
+    const sessionUser = await getSessionUser();
+    if (!sessionUser?.id) {
+      return NextResponse.json(
+        { error: 'Unauthorized: Please log in to post a discussion.' },
+        { status: 401 }
+      );
     }
+
+    const { role, id, email, name } = sessionUser;
+    if (!role || role === 'user') {
+      return NextResponse.json(
+        { error: 'Forbidden: Complete profile registration before creating discussions.' },
+        { status: 403 }
+      );
+    }
+
+    if (!enforceDiscussionRateLimit('create', req, id)) {
+      return NextResponse.json(
+        { error: 'Rate limit exceeded. Please wait before creating another discussion.' },
+        { status: 429 }
+      );
+    }
+
+    const parsedBody = await parseJsonBodyWithLimit(req, DISCUSSION_LIMITS.MAX_CREATE_BODY_BYTES);
+    if (!parsedBody.ok) {
+      return NextResponse.json({ error: parsedBody.error }, { status: parsedBody.status });
+    }
+
+    const validation = validateDiscussionCreatePayload(parsedBody.data);
+    if (!validation.ok) {
+      return NextResponse.json({ error: validation.error }, { status: 400 });
+    }
+
+    if (!isValidDiscussionCategory(validation.category)) {
+      return NextResponse.json(
+        { error: 'Invalid discussion category.' },
+        { status: 400 }
+      );
+    }
+
+    if (!canRoleAccessDiscussionCategory(role, validation.category)) {
+      return NextResponse.json(
+        { error: 'Forbidden: Your account role cannot post in this category.' },
+        { status: 403 }
+      );
+    }
+
+    await dbConnect();
+    const suspension = await checkUserSuspension(id, email);
+    if (suspension.suspended) {
+      return NextResponse.json(
+        { error: suspension.message || 'Your account is suspended from participating in discussions.' },
+        { status: 403 }
+      );
+    }
+
+    const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+    const newDiscussion = await Discussion.create({
+      title: validation.title,
+      content: validation.content,
+      category: validation.category,
+      authorId: id,
+      authorEmail: normalizedEmail,
+      authorName: typeof name === 'string' && name.trim() ? name.trim() : 'Anonymous',
+      authorRole: role,
+      replies: [],
+    });
+
+    const viewer = buildDiscussionViewer(sessionUser, false);
+    return NextResponse.json(serializeDiscussionDetail(newDiscussion, viewer), { status: 201 });
+  } catch (error) {
+    console.error('Create Discussion Error:', (error as Error).message);
+    return NextResponse.json(
+      { error: 'Failed to create discussion.' },
+      { status: 500 }
+    );
+  }
 }

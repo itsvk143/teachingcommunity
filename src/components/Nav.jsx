@@ -40,6 +40,10 @@ export const navLinks = [
     name: "PARENTS",
     path: "/parents",
   },
+  {
+    name: "LIBRARY",
+    path: "/library",
+  },
 ];
 
 const Nav = () => {

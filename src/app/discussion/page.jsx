@@ -6,41 +6,86 @@ import Discussion from "@/model/Discussion";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { getAllowedDiscussionCategories } from "@/lib/discussionCategories";
+import { checkUserSuspension } from "@/lib/security";
+import {
+    DISCUSSION_LIMITS,
+    buildDiscussionViewer,
+    serializeDiscussionSummary,
+} from "@/lib/discussionPrivacy";
 
 export default async function DiscussionPage() {
     const session = await getServerSession(authOptions);
     const userRole = session?.user?.role;
-    const isUnregistered = !session || !userRole || userRole === "user";
+    const isUnregistered = !session?.user || !userRole || userRole === "user";
 
-    // Stop execution early and just render the "Access Restricted" blank state via client
+    const emptyPagination = {
+        page: 1,
+        limit: DISCUSSION_LIMITS.DEFAULT_PAGE_SIZE,
+        total: 0,
+        totalPages: 1,
+        hasNextPage: false,
+        hasPreviousPage: false,
+    };
+
     if (isUnregistered) {
-        return <DiscussionClient initialDiscussions={[]} allowedCategories={[]} isUnregistered={true} />;
+        return (
+            <DiscussionClient
+                initialDiscussions={[]}
+                initialPagination={emptyPagination}
+                allowedCategories={[]}
+                isUnregistered={true}
+            />
+        );
+    }
+
+    await dbConnect();
+    const suspension = await checkUserSuspension(session.user.id, session.user.email);
+    if (suspension.suspended) {
+        return (
+            <DiscussionClient
+                initialDiscussions={[]}
+                initialPagination={emptyPagination}
+                allowedCategories={[]}
+                isUnregistered={true}
+            />
+        );
     }
 
     const allowedCategories = ["All", ...getAllowedDiscussionCategories(userRole)];
 
-    await dbConnect();
-
-    // Replicate baseline API fetching logic for initial load (category "All" implies their allowed categories)
     const query = {};
     if (userRole !== 'admin') {
         const fetchCategories = allowedCategories.filter(c => c !== "All");
         query.category = { $in: fetchCategories };
     }
 
-    const discussions = await Discussion.find(query).sort({ createdAt: -1 }).lean();
+    const limit = DISCUSSION_LIMITS.DEFAULT_PAGE_SIZE;
+    const [discussions, total] = await Promise.all([
+        Discussion.find(query)
+            .select('title content category authorId authorName authorRole upvotes downvotes isEdited editedAt createdAt updatedAt replies._id')
+            .sort({ createdAt: -1, _id: -1 })
+            .limit(limit)
+            .lean(),
+        Discussion.countDocuments(query),
+    ]);
 
-    const mappedDiscussions = discussions.map(d => {
-        const replyCount = Array.isArray(d.replies) ? d.replies.length : 0;
-        const { replies, ...rest } = d;
-        return {
-            ...rest,
-            replyCount
-        };
-    });
+    const viewer = buildDiscussionViewer(session.user, false);
+    const initialDiscussions = discussions.map((d) => serializeDiscussionSummary(d, viewer));
+    const totalPages = Math.max(1, Math.ceil(total / limit));
 
-    // Safely stringify Mongoose ObjectIds and Dates for the Client Component
-    const initialDiscussions = JSON.parse(JSON.stringify(mappedDiscussions));
-
-    return <DiscussionClient initialDiscussions={initialDiscussions} allowedCategories={allowedCategories} isUnregistered={false} />;
+    return (
+        <DiscussionClient
+            initialDiscussions={initialDiscussions}
+            initialPagination={{
+                page: 1,
+                limit,
+                total,
+                totalPages,
+                hasNextPage: totalPages > 1,
+                hasPreviousPage: false,
+            }}
+            allowedCategories={allowedCategories}
+            isUnregistered={false}
+        />
+    );
 }

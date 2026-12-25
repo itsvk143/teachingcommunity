@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 import Link from "next/link";
 import { ArrowLeft, Loader2, MessageSquarePlus } from "lucide-react";
-import { getAllowedDiscussionCategories } from "@/lib/discussionCategories";
+import { getAllowedDiscussionCategories, getCategoryDisplayLabel } from "@/lib/discussionCategories";
 
 export default function NewDiscussion() {
     const { data: session, status } = useSession();
@@ -153,7 +153,9 @@ export default function NewDiscussion() {
                                         className="relative w-full px-5 py-4 bg-gray-50 hover:bg-white border text-lg border-gray-200 rounded-xl focus:ring-0 focus:border-blue-500 focus:bg-white transition-colors duration-300 shadow-inner appearance-none cursor-pointer"
                                     >
                                         {allowedCategories.map(cat => (
-                                            <option key={cat} value={cat} className="text-gray-900">{cat}</option>
+                                            <option key={cat} value={cat} className="text-gray-900">
+                                                {getCategoryDisplayLabel(cat)}
+                                            </option>
                                         ))}
                                     </select>
                                     <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-6 text-gray-500">
