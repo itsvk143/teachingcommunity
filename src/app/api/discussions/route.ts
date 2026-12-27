@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import dbConnect from '@/lib/dbConnect';
 import Discussion from '@/model/Discussion';
-import { checkUserSuspension, getSessionUser } from '@/lib/security';
+import { checkUserSuspension, escapeRegex, getSessionUser } from '@/lib/security';
 import {
   canRoleAccessDiscussionCategory,
   getAllowedDiscussionCategories,
@@ -13,6 +13,7 @@ import {
   enforceDiscussionRateLimit,
   parseBoundedPagination,
   parseJsonBodyWithLimit,
+  rateLimitExceededResponse,
   serializeDiscussionDetail,
   serializeDiscussionSummary,
   validateDiscussionCreatePayload,
@@ -38,23 +39,26 @@ export async function GET(req: Request) {
     }
 
     if (!enforceDiscussionRateLimit('list', req, sessionUser.id)) {
-      return NextResponse.json(
-        { error: 'Too many requests. Please wait a moment and try again.' },
-        { status: 429 }
-      );
+      const rl = rateLimitExceededResponse('list');
+      return NextResponse.json(rl.body, { status: rl.status, headers: rl.headers });
     }
 
     await dbConnect();
     const suspension = await checkUserSuspension(sessionUser.id, sessionUser.email);
     if (suspension.suspended) {
       return NextResponse.json(
-        { error: suspension.message || 'Your account is suspended from accessing discussions.' },
+        {
+          error: suspension.message || 'Your account is suspended from accessing discussions.',
+          code: 'SUSPENDED',
+        },
         { status: 403 }
       );
     }
 
     const { searchParams } = new URL(req.url);
     const requestedCategory = searchParams.get('category')?.trim();
+    const rawSearch = searchParams.get('q')?.trim() || '';
+    const searchQuery = rawSearch.slice(0, DISCUSSION_LIMITS.MAX_SEARCH_QUERY_LENGTH);
     const { page, limit, skip } = parseBoundedPagination(
       searchParams.get('page'),
       searchParams.get('limit'),
@@ -86,6 +90,14 @@ export async function GET(req: Request) {
         );
       }
       query.category = requestedCategory;
+    }
+
+    if (searchQuery) {
+      const escaped = escapeRegex(searchQuery, DISCUSSION_LIMITS.MAX_SEARCH_QUERY_LENGTH);
+      if (escaped) {
+        const regex = new RegExp(escaped, 'i');
+        query.$or = [{ title: { $regex: regex } }, { content: { $regex: regex } }];
+      }
     }
 
     const [discussions, total] = await Promise.all([
@@ -144,10 +156,8 @@ export async function POST(req: Request) {
     }
 
     if (!enforceDiscussionRateLimit('create', req, id)) {
-      return NextResponse.json(
-        { error: 'Rate limit exceeded. Please wait before creating another discussion.' },
-        { status: 429 }
-      );
+      const rl = rateLimitExceededResponse('create', 'Rate limit exceeded. Please wait before creating another discussion.');
+      return NextResponse.json(rl.body, { status: rl.status, headers: rl.headers });
     }
 
     const parsedBody = await parseJsonBodyWithLimit(req, DISCUSSION_LIMITS.MAX_CREATE_BODY_BYTES);
@@ -178,7 +188,10 @@ export async function POST(req: Request) {
     const suspension = await checkUserSuspension(id, email);
     if (suspension.suspended) {
       return NextResponse.json(
-        { error: suspension.message || 'Your account is suspended from participating in discussions.' },
+        {
+          error: suspension.message || 'Your account is suspended from participating in discussions.',
+          code: 'SUSPENDED',
+        },
         { status: 403 }
       );
     }

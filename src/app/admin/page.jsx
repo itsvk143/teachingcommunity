@@ -14,6 +14,7 @@ import {
   Mail,
   Menu,
   X,
+  ShieldAlert,
 } from 'lucide-react';
 
 export default function AdminDashboard() {
@@ -95,6 +96,7 @@ export default function AdminDashboard() {
     <>
       <NavLink href="/admin" active icon={<LayoutDashboard size={20} />}>Dashboard</NavLink>
       <NavLink href="/admin/messages" icon={<Mail size={20} />}>Global Inbox</NavLink>
+      <NavLink href="/admin/discussions" icon={<ShieldAlert size={20} />}>Discussion Moderation</NavLink>
       <NavLink href="/teachersadmin" icon={<GraduationCap size={20} />}>Manage Teachers</NavLink>
       <NavLink href="/nonteachersadmin" icon={<Users size={20} />}>Manage Non Teachers</NavLink>
       <NavLink href="/admin/vacancies" icon={<Briefcase size={20} />}>Manage Vacancies</NavLink>
@@ -209,6 +211,12 @@ export default function AdminDashboard() {
               description="Read all direct messages."
               href="/admin/messages"
               buttonText="View Inbox Logs"
+            />
+            <ActionCard
+              title="Discussion Moderation"
+              description="Review and dismiss reported forum posts."
+              href="/admin/discussions"
+              buttonText="Moderate Reports"
             />
             <ActionCard
               title="View Home Tuition"

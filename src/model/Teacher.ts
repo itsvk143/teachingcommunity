@@ -151,6 +151,20 @@ const TeacherSchema = new mongoose.Schema(
     previousInstitutes: { type: String, trim: true },
     previousEmployeeCodes: { type: String, trim: true }, // Optional
     ctc: { type: String, trim: true },
+    boards: { type: [String], default: undefined },
+    classLevels: { type: [String], default: undefined },
+    skills: { type: [String], default: undefined },
+    certifications: {
+      type: [
+        {
+          name: { type: String, required: true, trim: true },
+          issuer: { type: String, trim: true },
+          year: { type: String, trim: true },
+        },
+      ],
+      default: undefined,
+    },
+    achievements: { type: [String], default: undefined },
 
     resumeLink: { type: String, trim: true },
     teachingVideoLink: { type: String, trim: true },

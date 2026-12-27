@@ -8,6 +8,7 @@ import {
   DISCUSSION_LIMITS,
   enforceDiscussionRateLimit,
   parseJsonBodyWithLimit,
+  rateLimitExceededResponse,
   serializeVoteResponse,
 } from '@/lib/discussionPrivacy';
 
@@ -33,10 +34,8 @@ export async function POST(
     }
 
     if (!enforceDiscussionRateLimit('vote', req, userId)) {
-      return NextResponse.json(
-        { error: 'Too many vote requests. Please slow down.' },
-        { status: 429 }
-      );
+      const rl = rateLimitExceededResponse('vote', 'Too many vote requests. Please slow down.');
+      return NextResponse.json(rl.body, { status: rl.status, headers: rl.headers });
     }
 
     const { id, replyId } = await params;

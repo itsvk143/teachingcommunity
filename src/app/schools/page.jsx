@@ -16,10 +16,13 @@ export default async function SchoolsListRoot() {
         await dbConnect();
         const viewer = await getViewerAccess();
         const query = viewer.isAdmin ? {} : { is_approved: { $ne: false } };
-        const schools = await School.find(query)
-            .sort({ createdAt: -1 })
-            .limit(1000)
-            .lean();
+        const schoolQuery = School.find(query).sort({ createdAt: -1 }).limit(1000);
+        if (!viewer.isAuthenticated) {
+            schoolQuery.select(
+                '_id slug unique_id name tagline school_type board medium category school_code address_line1 city state logo_url contact_visibility is_approved createdAt'
+            );
+        }
+        const schools = await schoolQuery.lean();
 
         initialSchools = schools.map((s) => sanitizeSchoolRecord(s, viewer));
     } catch (error) {

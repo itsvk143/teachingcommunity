@@ -15,6 +15,7 @@ import {
 } from '@/lib/privacy';
 import { isValidImageInput, normalizeImageUrl } from '@/lib/imageUtils';
 import { normalizeLanguagesInput } from '@/utils/locations';
+import { validateTeacherSupplementalFields, validateWorkHistory } from '@/lib/teacherProfileUtils';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -56,6 +57,12 @@ const TEACHER_CREATE_ALLOWED_FIELDS = [
   'currentEmployeeCode',
   'previousInstitutes',
   'previousEmployeeCodes',
+  'workHistory',
+  'boards',
+  'classLevels',
+  'skills',
+  'certifications',
+  'achievements',
   'ctc',
   'resumeLink',
   'teachingVideoLink',
@@ -151,6 +158,19 @@ export async function POST(req: Request) {
       );
     }
     safeData.languages = normalizedLanguages;
+
+    if (safeData.workHistory !== undefined) {
+      const workValidation = validateWorkHistory(safeData.workHistory);
+      if (!workValidation.ok) {
+        return NextResponse.json({ error: workValidation.error }, { status: 400 });
+      }
+      safeData.workHistory = workValidation.entries;
+    }
+
+    const supplementalValidation = validateTeacherSupplementalFields(safeData);
+    if (!supplementalValidation.ok) {
+      return NextResponse.json({ error: supplementalValidation.error }, { status: 400 });
+    }
 
     const rawEmail =
       user.role === 'admin' && typeof safeData.email === 'string' && safeData.email.trim()

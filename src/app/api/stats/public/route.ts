@@ -8,5 +8,9 @@ export async function GET() {
   if (!stats.verified) {
     return NextResponse.json(stats, { status: 503 });
   }
-  return NextResponse.json(stats);
+  return NextResponse.json(stats, {
+    headers: {
+      'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=60',
+    },
+  });
 }

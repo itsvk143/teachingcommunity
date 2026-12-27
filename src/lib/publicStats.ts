@@ -28,7 +28,11 @@ export interface PublicStatsResult {
   };
 }
 
-export async function getPublicStats(): Promise<PublicStatsResult> {
+const STATS_CACHE_TTL_MS = 30_000;
+let cachedStats: { value: PublicStatsResult; expiresAt: number } | null = null;
+let inFlightStats: Promise<PublicStatsResult> | null = null;
+
+async function fetchPublicStatsFromDb(): Promise<PublicStatsResult> {
   try {
     await dbConnect();
 
@@ -75,7 +79,7 @@ export async function getPublicStats(): Promise<PublicStatsResult> {
       }
     }
 
-    return {
+    const result: PublicStatsResult = {
       verified: true,
       teachers,
       nonTeachers,
@@ -88,6 +92,9 @@ export async function getPublicStats(): Promise<PublicStatsResult> {
       citiesCovered: normalizedCities.size,
       categoryCounts: { jee, neet, board, foundation, upsc, gate },
     };
+
+    cachedStats = { value: result, expiresAt: Date.now() + STATS_CACHE_TTL_MS };
+    return result;
   } catch (err) {
     console.warn('Public stats fallback (database unavailable):', err instanceof Error ? err.message : 'error');
     return {
@@ -104,4 +111,16 @@ export async function getPublicStats(): Promise<PublicStatsResult> {
       categoryCounts: { jee: 0, neet: 0, board: 0, foundation: 0, upsc: 0, gate: 0 },
     };
   }
+}
+
+export async function getPublicStats(): Promise<PublicStatsResult> {
+  if (cachedStats && Date.now() < cachedStats.expiresAt) {
+    return cachedStats.value;
+  }
+  if (!inFlightStats) {
+    inFlightStats = fetchPublicStatsFromDb().finally(() => {
+      inFlightStats = null;
+    });
+  }
+  return inFlightStats;
 }

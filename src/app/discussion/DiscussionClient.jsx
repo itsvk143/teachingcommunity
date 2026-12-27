@@ -2,8 +2,21 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { MessageSquare, Plus, Clock, ThumbsUp, ThumbsDown, AlertCircle, ChevronLeft, ChevronRight } from "lucide-react";
+import {
+    MessageSquare,
+    Plus,
+    Clock,
+    ThumbsUp,
+    ThumbsDown,
+    AlertCircle,
+    ChevronLeft,
+    ChevronRight,
+    Search,
+    X,
+    Ban,
+} from "lucide-react";
 import { getCategoryDisplayLabel } from "@/lib/discussionCategories";
+import { DISCUSSION_LIMITS } from "@/lib/discussionLimits";
 
 const DEFAULT_PAGINATION = {
     page: 1,
@@ -14,20 +27,33 @@ const DEFAULT_PAGINATION = {
     hasPreviousPage: false,
 };
 
-export default function DiscussionClient({ initialDiscussions, initialPagination, allowedCategories, isUnregistered }) {
+export default function DiscussionClient({
+    initialDiscussions,
+    initialPagination,
+    allowedCategories,
+    isUnregistered,
+    accessState,
+    suspensionMessage,
+}) {
     const [discussions, setDiscussions] = useState(initialDiscussions || []);
     const [pagination, setPagination] = useState(initialPagination || DEFAULT_PAGINATION);
     const [loading, setLoading] = useState(false);
     const [fetchError, setFetchError] = useState(null);
     const [activeCategory, setActiveCategory] = useState("All");
+    const [searchInput, setSearchInput] = useState("");
+    const [appliedSearch, setAppliedSearch] = useState("");
 
-    const fetchDiscussions = async (category, page = 1) => {
+    const fetchDiscussions = async (category, page = 1, searchVal = appliedSearch) => {
         setActiveCategory(category);
+        setAppliedSearch(searchVal);
         setLoading(true);
         setFetchError(null);
         try {
             const params = new URLSearchParams();
             if (category !== "All") params.set("category", category);
+            if (searchVal && searchVal.trim()) {
+                params.set("q", searchVal.trim().slice(0, DISCUSSION_LIMITS.MAX_SEARCH_QUERY_LENGTH));
+            }
             params.set("page", String(page));
             params.set("limit", String(pagination.limit || 20));
 
@@ -47,6 +73,39 @@ export default function DiscussionClient({ initialDiscussions, initialPagination
             setLoading(false);
         }
     };
+
+    const handleSearchSubmit = (e) => {
+        e.preventDefault();
+        fetchDiscussions(activeCategory, 1, searchInput.trim());
+    };
+
+    const handleClearSearch = () => {
+        setSearchInput("");
+        fetchDiscussions(activeCategory, 1, "");
+    };
+
+    if (accessState === "suspended") {
+        return (
+            <div className="min-h-screen bg-slate-50 pt-32 pb-12 flex flex-col items-center px-4 relative">
+                <div className="bg-white p-8 md:p-12 rounded-3xl shadow-sm border border-red-100 text-center max-w-lg w-full relative z-10 overflow-hidden">
+                    <div className="absolute top-0 left-0 w-full h-1.5 bg-red-500"></div>
+                    <div className="w-20 h-20 bg-red-50 rounded-full flex items-center justify-center mx-auto mb-6 border border-red-100">
+                        <Ban className="h-10 w-10 text-red-600" />
+                    </div>
+                    <h1 className="text-2xl md:text-3xl font-bold text-gray-900 mb-4 tracking-tight">Account Suspended</h1>
+                    <p className="text-gray-600 text-base mb-8 leading-relaxed">
+                        {suspensionMessage || "Your account is currently suspended from accessing the community forum."}
+                    </p>
+                    <Link
+                        href="/dashboard"
+                        className="inline-flex justify-center w-full sm:w-auto px-8 py-3.5 bg-gray-900 text-white rounded-full font-bold hover:bg-gray-800 transition-all"
+                    >
+                        Return to Dashboard
+                    </Link>
+                </div>
+            </div>
+        );
+    }
 
     if (isUnregistered) {
         return (
@@ -81,7 +140,7 @@ export default function DiscussionClient({ initialDiscussions, initialPagination
 
             <div className="container mx-auto px-4 max-w-5xl relative z-10">
                 {/* Header Section */}
-                <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-10 gap-6">
+                <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-8 gap-6">
                     <div>
                         <h1 className="text-4xl font-extrabold text-gray-900 tracking-tight flex items-center gap-3">
                             <div className="p-2.5 bg-white rounded-xl shadow-sm border border-blue-100">
@@ -101,12 +160,45 @@ export default function DiscussionClient({ initialDiscussions, initialPagination
                     </Link>
                 </div>
 
+                {/* Keyword Search Bar */}
+                <form onSubmit={handleSearchSubmit} className="mb-6 flex flex-col sm:flex-row gap-3">
+                    <div className="relative flex-1">
+                        <Search className="w-4 h-4 text-gray-400 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                            type="search"
+                            value={searchInput}
+                            maxLength={DISCUSSION_LIMITS.MAX_SEARCH_QUERY_LENGTH}
+                            onChange={(e) => setSearchInput(e.target.value)}
+                            placeholder="Search discussions by keyword or topic..."
+                            aria-label="Search discussions"
+                            className="w-full pl-11 pr-10 py-3 bg-white border border-gray-200 rounded-full text-sm text-gray-800 shadow-xs focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                        />
+                        {(searchInput || appliedSearch) && (
+                            <button
+                                type="button"
+                                onClick={handleClearSearch}
+                                aria-label="Clear search"
+                                className="absolute right-3 top-1/2 -translate-y-1/2 p-1 rounded-full text-gray-400 hover:text-gray-700 hover:bg-gray-100"
+                            >
+                                <X className="w-4 h-4" />
+                            </button>
+                        )}
+                    </div>
+                    <button
+                        type="submit"
+                        disabled={loading}
+                        className="px-6 py-3 rounded-full bg-gray-900 hover:bg-gray-800 text-white text-sm font-bold transition shadow-xs disabled:opacity-60"
+                    >
+                        Search
+                    </button>
+                </form>
+
                 {/* Category Filters */}
                 <div className="flex overflow-x-auto pb-6 mb-4 gap-3 hide-scrollbar">
                     {allowedCategories.map((cat) => (
                         <button
                             key={cat}
-                            onClick={() => fetchDiscussions(cat, 1)}
+                            onClick={() => fetchDiscussions(cat, 1, appliedSearch)}
                             disabled={loading}
                             className={`whitespace-nowrap px-5 py-2.5 rounded-full text-sm font-bold transition-all duration-200 shadow-sm disabled:opacity-70 ${activeCategory === cat
                                 ? "bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-blue-200 border-transparent transition-none"
@@ -118,6 +210,15 @@ export default function DiscussionClient({ initialDiscussions, initialPagination
                     ))}
                 </div>
 
+                {appliedSearch && !loading && (
+                    <div className="mb-4 text-xs font-semibold text-gray-500 flex items-center justify-between">
+                        <span>Showing results for &ldquo;{appliedSearch}&rdquo; ({pagination.total} found)</span>
+                        <button type="button" onClick={handleClearSearch} className="text-blue-600 hover:underline">
+                            Clear filter
+                        </button>
+                    </div>
+                )}
+
                 {/* Error State */}
                 {fetchError && (
                     <div role="alert" className="mb-6 bg-red-50 border border-red-200 text-red-700 px-5 py-4 rounded-2xl flex items-center justify-between gap-4">
@@ -127,7 +228,7 @@ export default function DiscussionClient({ initialDiscussions, initialPagination
                         </div>
                         <button
                             type="button"
-                            onClick={() => fetchDiscussions(activeCategory, pagination.page || 1)}
+                            onClick={() => fetchDiscussions(activeCategory, pagination.page || 1, appliedSearch)}
                             className="px-4 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded-full text-xs font-bold shrink-0"
                         >
                             Retry
@@ -215,7 +316,7 @@ export default function DiscussionClient({ initialDiscussions, initialPagination
                                 <button
                                     type="button"
                                     disabled={!pagination.hasPreviousPage || loading}
-                                    onClick={() => fetchDiscussions(activeCategory, (pagination.page || 1) - 1)}
+                                    onClick={() => fetchDiscussions(activeCategory, (pagination.page || 1) - 1, appliedSearch)}
                                     className="inline-flex items-center gap-1 px-4 py-2 rounded-full text-sm font-bold text-gray-700 bg-gray-50 hover:bg-gray-100 disabled:opacity-40 disabled:pointer-events-none"
                                 >
                                     <ChevronLeft className="w-4 h-4" /> Previous
@@ -226,7 +327,7 @@ export default function DiscussionClient({ initialDiscussions, initialPagination
                                 <button
                                     type="button"
                                     disabled={!pagination.hasNextPage || loading}
-                                    onClick={() => fetchDiscussions(activeCategory, (pagination.page || 1) + 1)}
+                                    onClick={() => fetchDiscussions(activeCategory, (pagination.page || 1) + 1, appliedSearch)}
                                     className="inline-flex items-center gap-1 px-4 py-2 rounded-full text-sm font-bold text-gray-700 bg-gray-50 hover:bg-gray-100 disabled:opacity-40 disabled:pointer-events-none"
                                 >
                                     Next <ChevronRight className="w-4 h-4" />
@@ -240,15 +341,31 @@ export default function DiscussionClient({ initialDiscussions, initialPagination
                         <div className="w-24 h-24 bg-slate-50 rounded-full flex items-center justify-center mx-auto mb-6 border border-gray-100">
                             <MessageSquare className="h-10 w-10 text-gray-300" />
                         </div>
-                        <h3 className="text-2xl font-bold text-gray-900 mb-2">No discussions yet</h3>
-                        <p className="text-gray-500 max-w-sm mx-auto text-lg">Be the first to start a conversation in this category and share your thoughts!</p>
-                        <Link
-                            href="/discussion/new"
-                            className="mt-8 inline-flex items-center gap-2 bg-white text-blue-600 border-2 border-blue-600 hover:bg-blue-50 px-8 py-3 rounded-full font-bold transition-colors shadow-sm"
-                        >
-                            <Plus size={20} strokeWidth={2.5} />
-                            Start a New Topic
-                        </Link>
+                        <h3 className="text-2xl font-bold text-gray-900 mb-2">
+                            {appliedSearch ? "No matching discussions" : "No discussions yet"}
+                        </h3>
+                        <p className="text-gray-500 max-w-sm mx-auto text-lg">
+                            {appliedSearch
+                                ? "Try a different keyword or clear the search filter."
+                                : "Be the first to start a conversation in this category and share your thoughts!"}
+                        </p>
+                        {appliedSearch ? (
+                            <button
+                                type="button"
+                                onClick={handleClearSearch}
+                                className="mt-8 inline-flex items-center gap-2 bg-white text-blue-600 border-2 border-blue-600 hover:bg-blue-50 px-8 py-3 rounded-full font-bold transition-colors shadow-sm"
+                            >
+                                Clear Search
+                            </button>
+                        ) : (
+                            <Link
+                                href="/discussion/new"
+                                className="mt-8 inline-flex items-center gap-2 bg-white text-blue-600 border-2 border-blue-600 hover:bg-blue-50 px-8 py-3 rounded-full font-bold transition-colors shadow-sm"
+                            >
+                                <Plus size={20} strokeWidth={2.5} />
+                                Start a New Topic
+                            </Link>
+                        )}
                     </div>
                 )}
             </div>

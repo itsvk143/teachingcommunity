@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useDeferredValue } from 'react';
 import Link from 'next/link';
 import { useSession } from 'next-auth/react';
 import {
@@ -42,55 +42,48 @@ export default function TeachersPublicClient({ initialTeachers }) {
     city: '',
     exam: '',
   });
+  const deferredFilters = useDeferredValue(filters);
 
   /* ================= MULTI-PARAMETER FILTER ================= */
   useEffect(() => {
     const filtered = teachers.filter((teacher) => {
       // Combined search logic (Name, Subject, or City)
-      const searchLower = filters.search.toLowerCase();
+      const searchLower = deferredFilters.search.toLowerCase();
       const nameMatch = teacher.name?.toLowerCase().includes(searchLower);
       const cityMatchSearch = teacher.city?.toLowerCase().includes(searchLower);
       const subjectSearch = Array.isArray(teacher.subject)
         ? teacher.subject.join(', ').toLowerCase().includes(searchLower)
         : teacher.subject?.toLowerCase().includes(searchLower);
-      const isSearchMatch = !filters.search || nameMatch || cityMatchSearch || subjectSearch;
+      const isSearchMatch = !deferredFilters.search || nameMatch || cityMatchSearch || subjectSearch;
 
       const subjectMatch = Array.isArray(teacher.subject)
-        ? teacher.subject.join(', ').toLowerCase().includes(filters.subject.toLowerCase())
-        : teacher.subject?.toLowerCase().includes(filters.subject.toLowerCase());
+        ? teacher.subject.join(', ').toLowerCase().includes(deferredFilters.subject.toLowerCase())
+        : teacher.subject?.toLowerCase().includes(deferredFilters.subject.toLowerCase());
 
-      const experienceMatch = filters.experience
-        ? String(teacher.experience || '').includes(filters.experience)
+      const experienceMatch = deferredFilters.experience
+        ? String(teacher.experience || '').includes(deferredFilters.experience)
         : true;
 
-      const stateMatch = teacher.state?.toLowerCase().includes(filters.state.toLowerCase());
-      const cityMatch = teacher.city?.toLowerCase().includes(filters.city.toLowerCase());
+      const stateMatch = teacher.state?.toLowerCase().includes(deferredFilters.state.toLowerCase());
+      const cityMatch = teacher.city?.toLowerCase().includes(deferredFilters.city.toLowerCase());
 
-      const examMatch = filters.exam
+      const examMatch = deferredFilters.exam
         ? (teacher.exams && Array.isArray(teacher.exams)
-          ? teacher.exams.some(e => typeof e === 'string' && e.toLowerCase().includes(filters.exam.toLowerCase()))
-          : (typeof teacher.exams === 'string' && teacher.exams.toLowerCase().includes(filters.exam.toLowerCase()))
+          ? teacher.exams.some(e => typeof e === 'string' && e.toLowerCase().includes(deferredFilters.exam.toLowerCase()))
+          : (typeof teacher.exams === 'string' && teacher.exams.toLowerCase().includes(deferredFilters.exam.toLowerCase()))
         )
         : true;
 
-      const legacyExamMatch = filters.exam
-        ? (Array.isArray(teacher.subject)
-          ? teacher.subject.join(' ').toLowerCase().includes(filters.exam.toLowerCase())
-          : (typeof teacher.subject === 'string' && teacher.subject.toLowerCase().includes(filters.exam.toLowerCase()))
-        )
+      const categoryMatch = deferredFilters.category
+        ? (teacher.categories?.includes(deferredFilters.category) || teacher.category === deferredFilters.category) // Support both new array and old string
         : true;
 
 
-      const categoryMatch = filters.category
-        ? (teacher.categories?.includes(filters.category) || teacher.category === filters.category) // Support both new array and old string
-        : true;
-
-
-      return isSearchMatch && categoryMatch && subjectMatch && experienceMatch && stateMatch && (cityMatch || !filters.city) && (examMatch || !filters.exam);
+      return isSearchMatch && categoryMatch && subjectMatch && experienceMatch && stateMatch && (cityMatch || !deferredFilters.city) && (examMatch || !deferredFilters.exam);
     });
 
     setFilteredTeachers(filtered);
-  }, [filters, teachers]);
+  }, [deferredFilters, teachers]);
 
   /* ================= HANDLE FILTER INPUT ================= */
   const handleChange = (e) => {
@@ -99,14 +92,9 @@ export default function TeachersPublicClient({ initialTeachers }) {
     setCurrentPage(1);
   };
 
-  /* ================= HELPER: INITIALS AVATAR ================= */
-  const getInitials = (name) => {
-    return name ? name.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase() : 'T';
-  };
-
   /* ================= UI ================= */
   return (
-    <div className="min-h-screen bg-gray-50/50 p-6 md:p-12">
+    <div className="min-h-screen bg-gray-50/50 p-4 sm:p-6 md:p-12">
       <div className="max-w-7xl mx-auto space-y-6">
 
         {/* HEADER SECTION */}
@@ -310,6 +298,10 @@ export default function TeachersPublicClient({ initialTeachers }) {
                               <img
                                 src={validPhotoUrl || "/logo.png"}
                                 alt={teacher.name || "Teacher Photo"}
+                                width={56}
+                                height={56}
+                                loading="lazy"
+                                decoding="async"
                                 className={`w-full h-full ${validPhotoUrl ? 'object-cover' : 'object-contain p-1'}`}
                                 onError={(e) => { e.target.onerror = null; e.target.src = "/logo.png"; e.target.className = "w-full h-full object-contain p-1"; }}
                               />

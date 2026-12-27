@@ -234,6 +234,10 @@ const TeacherProfileView = ({
                   <img
                     src={validPhotoUrl || '/logo.png'}
                     alt={teacher.name || 'Teaching Community'}
+                    width={160}
+                    height={160}
+                    decoding="async"
+                    fetchPriority="high"
                     className={`w-full h-full ${validPhotoUrl ? 'object-cover' : 'object-contain p-2'}`}
                     onError={(e) => {
                       e.target.onerror = null;

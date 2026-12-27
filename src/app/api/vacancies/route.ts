@@ -11,6 +11,7 @@ import Consultant from '@/model/Consultant';
 import {
   escapeRegex,
   getSessionUser,
+  parsePagination,
   pickAllowedFields,
   requireAuth,
 } from '@/lib/security';
@@ -59,9 +60,12 @@ export async function GET(req: Request) {
       }
     }
 
+    const { limit, skip } = parsePagination(searchParams, 200, 200);
     const vacancies = await Vacancy.find(query)
       .populate({ path: 'postedBy', model: User, select: 'name' })
       .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limit)
       .lean();
 
     return NextResponse.json(vacancies);

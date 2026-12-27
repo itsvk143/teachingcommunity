@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { isValidObjectId } from 'mongoose';
 import dbConnect from '@/lib/dbConnect';
-import Discussion from '@/model/Discussion';
+import Discussion, { MAX_REPLIES_PER_THREAD } from '@/model/Discussion';
 import { checkUserSuspension, getSessionUser } from '@/lib/security';
 import { canRoleAccessDiscussionCategory } from '@/lib/discussionCategories';
 import {
@@ -9,6 +9,7 @@ import {
   buildDiscussionViewer,
   enforceDiscussionRateLimit,
   parseJsonBodyWithLimit,
+  rateLimitExceededResponse,
   serializeDiscussionReply,
   validateDiscussionReplyPayload,
 } from '@/lib/discussionPrivacy';
@@ -35,10 +36,8 @@ export async function POST(
     }
 
     if (!enforceDiscussionRateLimit('reply', req, userId)) {
-      return NextResponse.json(
-        { error: 'Rate limit exceeded. Please wait before posting another reply.' },
-        { status: 429 }
-      );
+      const rl = rateLimitExceededResponse('reply', 'Rate limit exceeded. Please wait before posting another reply.');
+      return NextResponse.json(rl.body, { status: rl.status, headers: rl.headers });
     }
 
     const { id } = await params;
@@ -60,7 +59,10 @@ export async function POST(
     const suspension = await checkUserSuspension(userId, email);
     if (suspension.suspended) {
       return NextResponse.json(
-        { error: suspension.message || 'Your account is suspended from participating in discussions.' },
+        {
+          error: suspension.message || 'Your account is suspended from participating in discussions.',
+          code: 'SUSPENDED',
+        },
         { status: 403 }
       );
     }
@@ -93,8 +95,12 @@ export async function POST(
       createdAt: new Date(),
     };
 
-    const updatedDiscussion = await Discussion.findByIdAndUpdate(
-      id,
+    const lastReplyIdx = MAX_REPLIES_PER_THREAD - 1;
+    const updatedDiscussion = await Discussion.findOneAndUpdate(
+      {
+        _id: id,
+        [`replies.${lastReplyIdx}`]: { $exists: false },
+      },
       {
         $push: { replies: newReply },
         $set: { updatedAt: new Date() },
@@ -104,8 +110,10 @@ export async function POST(
 
     if (!updatedDiscussion) {
       return NextResponse.json(
-        { error: 'Discussion thread not found.' },
-        { status: 404 }
+        {
+          error: `This discussion thread has reached the maximum reply limit (${MAX_REPLIES_PER_THREAD}). Please start a follow-up discussion.`,
+        },
+        { status: 409 }
       );
     }
 

@@ -81,7 +81,7 @@ export default function CoachingProfileView({ coaching, canEdit }) {
           {coaching.cover_image_url ? (
             <img src={coaching.cover_image_url} alt="Cover" className="w-full h-full object-cover opacity-60" />
           ) : (
-            <div className="absolute inset-0 opacity-20 bg-[url('https://www.transparenttextures.com/patterns/cubes.png')]"></div>
+            <div className="absolute inset-0 opacity-20 bg-[radial-gradient(#ffffff33_1px,transparent_1px)] [background-size:16px_16px]"></div>
           )}
           <div className="absolute inset-0 bg-black/10" />
         </div>

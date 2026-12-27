@@ -97,6 +97,10 @@ const NonTeacherProfileView = ({ profile, isAdmin = false, canMessage }) => {
                   <img
                     src={validPhotoUrl || "/logo.png"}
                     alt={profile.name}
+                    width={144}
+                    height={144}
+                    decoding="async"
+                    fetchPriority="high"
                     className={`w-full h-full ${validPhotoUrl ? 'object-cover' : 'object-contain p-2'}`}
                     onError={(e) => { e.target.onerror = null; e.target.src = "/logo.png"; e.target.className = "w-full h-full object-contain p-2"; }}
                   />

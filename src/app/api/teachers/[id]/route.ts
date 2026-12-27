@@ -6,7 +6,7 @@ import { isOwnerOrAdmin, pickAllowedFields, requireAuth } from '@/lib/security';
 import { getViewerAccess, sanitizeTeacherDetail } from '@/lib/privacy';
 import { isValidImageInput, normalizeImageUrl } from '@/lib/imageUtils';
 import { normalizeLanguagesInput } from '@/utils/locations';
-import { validateWorkHistory } from '@/lib/teacherProfileUtils';
+import { validateTeacherSupplementalFields, validateWorkHistory } from '@/lib/teacherProfileUtils';
 
 const TEACHER_ALLOWED_UPDATE_FIELDS = [
   'name',
@@ -45,6 +45,11 @@ const TEACHER_ALLOWED_UPDATE_FIELDS = [
   'previousInstitutes',
   'previousEmployeeCodes',
   'workHistory',
+  'boards',
+  'classLevels',
+  'skills',
+  'certifications',
+  'achievements',
   'ctc',
   'resumeLink',
   'teachingVideoLink',
@@ -159,6 +164,11 @@ export async function PUT(
         return NextResponse.json({ error: workValidation.error }, { status: 400 });
       }
       safeUpdateData.workHistory = workValidation.entries;
+    }
+
+    const supplementalValidation = validateTeacherSupplementalFields(safeUpdateData);
+    if (!supplementalValidation.ok) {
+      return NextResponse.json({ error: supplementalValidation.error }, { status: 400 });
     }
 
     const updatedTeacher = await Teacher.findByIdAndUpdate(

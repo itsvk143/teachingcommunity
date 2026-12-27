@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useDeferredValue } from 'react';
 import Link from 'next/link';
 import { Search, MapPin, School, Filter, X, BookOpen, GraduationCap } from 'lucide-react';
 import { STATE_OPTIONS, CITIES_BY_STATE } from '@/utils/indianCities';
@@ -24,6 +24,7 @@ export default function SchoolsClient({ initialSchools }) {
     board: '',
     medium: ''
   });
+  const deferredFilters = useDeferredValue(filters);
 
   const [currentPage, setCurrentPage] = useState(1);
   const ITEMS_PER_PAGE = 9;
@@ -31,15 +32,15 @@ export default function SchoolsClient({ initialSchools }) {
   // Reset page when filters change
   useEffect(() => {
     setCurrentPage(1);
-  }, [filters]);
+  }, [deferredFilters]);
 
   // Filtering Logic
   useEffect(() => {
     let result = schools;
 
     // 1. Name Search
-    if (filters.name) {
-      const lowerName = filters.name.toLowerCase();
+    if (deferredFilters.name) {
+      const lowerName = deferredFilters.name.toLowerCase();
       result = result.filter(s =>
         (s.name?.toLowerCase().includes(lowerName)) ||
         (s.school_code?.toLowerCase().includes(lowerName))
@@ -47,37 +48,37 @@ export default function SchoolsClient({ initialSchools }) {
     }
 
     // 2. State Filter
-    if (filters.state) {
-      result = result.filter(s => s.state === filters.state);
+    if (deferredFilters.state) {
+      result = result.filter(s => s.state === deferredFilters.state);
     }
 
     // 3. City Filter
-    if (filters.city) {
+    if (deferredFilters.city) {
       result = result.filter(s =>
-        s.city === filters.city || s.address_line1?.includes(filters.city)
+        s.city === deferredFilters.city || s.address_line1?.includes(deferredFilters.city)
       );
     }
 
     // 4. Board Filter (Array check)
-    if (filters.board) {
+    if (deferredFilters.board) {
       result = result.filter(s =>
         Array.isArray(s.board)
-          ? s.board.includes(filters.board)
-          : s.board === filters.board
+          ? s.board.includes(deferredFilters.board)
+          : s.board === deferredFilters.board
       );
     }
 
     // 5. Medium Filter (Array check)
-    if (filters.medium) {
+    if (deferredFilters.medium) {
       result = result.filter(s =>
         Array.isArray(s.medium)
-          ? s.medium.includes(filters.medium)
-          : s.medium === filters.medium
+          ? s.medium.includes(deferredFilters.medium)
+          : s.medium === deferredFilters.medium
       );
     }
 
     setFiltered(result);
-  }, [filters, schools]);
+  }, [deferredFilters, schools]);
 
   // Handlers
   const handleFilterChange = (e) => {
@@ -235,6 +236,10 @@ export default function SchoolsClient({ initialSchools }) {
                         <img
                           src={normalizeImageUrl(school.logo_url)}
                           alt={school.name}
+                          width={64}
+                          height={64}
+                          loading="lazy"
+                          decoding="async"
                           className="w-full h-full object-contain rounded-lg"
                           onError={(e) => {
                             e.currentTarget.onerror = null;

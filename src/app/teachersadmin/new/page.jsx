@@ -20,6 +20,7 @@ import {
 import { EDUCATION_CONFIG } from '@/utils/educationConfig';
 import SearchableComboSelect from '@/components/ui/SearchableComboSelect';
 import SearchableMultiSelect from '@/components/ui/SearchableMultiSelect';
+import TeacherResumeAutofillPanel from '@/components/TeacherResumeAutofillPanel';
 
 // Constants
 const COLLEGE_OPTIONS = ['IIT', 'NIT', 'Other', 'NA'];
@@ -193,6 +194,8 @@ export default function NewTeacher() {
   const router = useRouter();
   const { data: session } = useSession();
   const [step, setStep] = useState(1);
+  const [registrationMethod, setRegistrationMethod] = useState('manual'); // Manual registration is always default
+  const [dirtyFields, setDirtyFields] = useState({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [showCustomUrl, setShowCustomUrl] = useState(false);
@@ -209,9 +212,10 @@ export default function NewTeacher() {
       professional: [], // Array of objects
     },
 
-    categories: [], subject: [], experience: '', currentlyWorkingIn: '', otherWorkPlace: '', currentInstitute: '', previousInstitutes: '',
+    categories: [], category: '', subject: [], experience: '', currentlyWorkingIn: '', otherWorkPlace: '', currentInstitute: '', previousInstitutes: '',
     currentEmployeeCode: '', previousEmployeeCodes: '', // Optional
     ctc: '', preferedState: '', country: 'India', customCountry: '', state: '', nativeState: '', city: '', languages: [], otherLanguages: '', exams: [],
+    workHistory: [], boards: [], classLevels: [], skills: [], certifications: [], achievements: [],
     examAchievements: [],
     resumeLink: '', teachingVideoLink: '', about: 'I am a dedicated, student-centered educator focused on creating an engaging, inclusive, and fun classroom environment. As a patient mentor, I blend passion with modern, creative, and active learning strategies to help students reach their full potential.',
     socialLinks: { facebook: '', twitter: '', linkedin: '', instagram: '' }
@@ -237,8 +241,13 @@ export default function NewTeacher() {
     return age.toString();
   };
 
+  const markDirty = (fieldKey) => {
+    setDirtyFields((prev) => (prev[fieldKey] ? prev : { ...prev, [fieldKey]: true }));
+  };
+
   const handleChange = (e) => {
     const { name, value } = e.target;
+    markDirty(name);
     if (name === 'dob') {
       const age = calculateAge(value);
       setFormData(prev => ({ ...prev, dob: value, age }));
@@ -258,6 +267,7 @@ export default function NewTeacher() {
   };
 
   const handleQualificationChange = (level, field, value) => {
+    markDirty(`qualifications.${level}`);
     setFormData(prev => ({
       ...prev,
       qualifications: {
@@ -322,6 +332,7 @@ export default function NewTeacher() {
   const cityOptionsForState = getCitiesForState(formData.country, formData.state);
 
   const handleCountryChange = (newCountry) => {
+    markDirty('country');
     setFormData(prev => ({
       ...prev,
       country: newCountry,
@@ -332,6 +343,7 @@ export default function NewTeacher() {
   };
 
   const handleStateChange = (newState) => {
+    markDirty('state');
     setFormData(prev => ({
       ...prev,
       state: newState,
@@ -340,15 +352,69 @@ export default function NewTeacher() {
   };
 
   const handleCityChange = (newCity) => {
+    markDirty('city');
     setFormData(prev => ({ ...prev, city: newCity }));
   };
 
   const handleLanguagesChange = (newLanguages) => {
+    markDirty('languages');
     setFormData(prev => ({
       ...prev,
       languages: newLanguages,
       otherLanguages: newLanguages.includes('Other') ? prev.otherLanguages : '',
     }));
+  };
+
+  const handleApplyResumeSuggestion = (fieldKey, value) => {
+    setFormData(prev => {
+      if (fieldKey === 'qualifications.ug' || fieldKey === 'qualifications.pg' || fieldKey === 'qualifications.doctorate') {
+        const level = fieldKey.split('.')[1];
+        return {
+          ...prev,
+          qualifications: {
+            ...prev.qualifications,
+            [level]: { ...prev.qualifications[level], ...value },
+          },
+          ...(level === 'ug' && value?.degree ? { graduationQualification: value.degree, graduationCollege: value.college || prev.graduationCollege } : {}),
+          ...((level === 'pg' || level === 'doctorate') && value?.degree ? { maxQualification: value.degree, maxQualificationCollege: value.college || prev.maxQualificationCollege } : {}),
+        };
+      }
+      if (fieldKey === 'qualifications.professional') {
+        return {
+          ...prev,
+          qualifications: {
+            ...prev.qualifications,
+            professional: Array.isArray(value) ? value : prev.qualifications.professional,
+          },
+        };
+      }
+      if (fieldKey === 'languages' && Array.isArray(value)) {
+        const knownSet = new Set(TEACHER_LANGUAGE_OPTIONS.filter((l) => l !== 'Other'));
+        const selectedKnown = [];
+        const customExtras = [];
+        for (const lang of value) {
+          if (knownSet.has(lang)) selectedKnown.push(lang);
+          else customExtras.push(lang);
+        }
+        if (customExtras.length > 0 && !selectedKnown.includes('Other')) {
+          selectedKnown.push('Other');
+        }
+        return {
+          ...prev,
+          languages: selectedKnown,
+          otherLanguages: customExtras.join(', '),
+        };
+      }
+      if (fieldKey === 'country') {
+        const isKnownCountry = COUNTRY_OPTIONS.includes(value);
+        return {
+          ...prev,
+          country: isKnownCountry ? value : 'Other',
+          customCountry: isKnownCountry ? '' : value,
+        };
+      }
+      return { ...prev, [fieldKey]: value };
+    });
   };
 
   const handleSubmit = async (e) => {
@@ -444,6 +510,69 @@ export default function NewTeacher() {
           <h1 className="text-3xl font-bold text-gray-900 tracking-tight">Create Teacher Profile</h1>
           <p className="mt-2 text-gray-500">Share your expertise and join our educator community</p>
         </div>
+
+        {/* Registration Method Selector (Manual-First Default) */}
+        <div className="mb-8 bg-white rounded-2xl shadow-sm border border-gray-200 p-5 sm:p-6">
+          <div className="mb-4">
+            <h2 className="text-lg font-bold text-gray-900">Complete Your Professional Profile</h2>
+            <p className="text-sm text-gray-500">Choose how you would like to provide your professional information.</p>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4" role="radiogroup" aria-label="Registration Method">
+            <button
+              type="button"
+              role="radio"
+              aria-checked={registrationMethod === 'manual'}
+              onClick={() => setRegistrationMethod('manual')}
+              className={`text-left p-4 rounded-xl border-2 transition-all ${
+                registrationMethod === 'manual'
+                  ? 'border-blue-600 bg-blue-50/60 shadow-sm'
+                  : 'border-gray-200 bg-white hover:border-gray-300'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2 mb-1.5">
+                <span className="font-bold text-gray-900 text-sm sm:text-base">Enter Details Manually</span>
+                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-blue-600 text-white">
+                  Default method
+                </span>
+              </div>
+              <p className="text-xs text-gray-600 leading-relaxed">
+                Enter your professional information manually. Fill in your education, teaching experience, subjects and other professional information yourself.
+              </p>
+            </button>
+
+            <button
+              type="button"
+              role="radio"
+              aria-checked={registrationMethod === 'resume'}
+              onClick={() => setRegistrationMethod('resume')}
+              className={`text-left p-4 rounded-xl border-2 transition-all ${
+                registrationMethod === 'resume'
+                  ? 'border-blue-600 bg-blue-50/60 shadow-sm'
+                  : 'border-gray-200 bg-white hover:border-gray-300'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2 mb-1.5">
+                <span className="font-bold text-gray-900 text-sm sm:text-base">Upload Resume – Optional</span>
+                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-gray-100 text-gray-700 border border-gray-200">
+                  Optional method
+                </span>
+              </div>
+              <p className="text-xs text-gray-600 leading-relaxed">
+                Upload your resume to automatically extract your professional information and prefill your profile.
+              </p>
+            </button>
+          </div>
+        </div>
+
+        {registrationMethod === 'resume' && (
+          <TeacherResumeAutofillPanel
+            formData={formData}
+            dirtyFields={dirtyFields}
+            onApplyField={handleApplyResumeSuggestion}
+            onSwitchToManual={() => setRegistrationMethod('manual')}
+            onContinueToForm={() => setStep(1)}
+          />
+        )}
 
         {/* Progress Bar */}
         <div className="mb-8 max-w-2xl mx-auto">
@@ -758,6 +887,7 @@ export default function NewTeacher() {
                             options={availableExams}
                             selected={formData.exams}
                             onChange={(newExams) => {
+                              markDirty('exams');
                               let newSubjects = formData.subject;
                               // If using map logic, filter out subjects that are no longer valid for the new set of exams
                               if (hasMap) {
@@ -776,7 +906,10 @@ export default function NewTeacher() {
                             label="Subjects"
                             options={availableSubjects}
                             selected={formData.subject}
-                            onChange={(newSub) => setFormData({ ...formData, subject: newSub })}
+                            onChange={(newSub) => {
+                              markDirty('subject');
+                              setFormData({ ...formData, subject: newSub });
+                            }}
                             placeholder={subjectPlaceholder}
                             icon={BookOpen}
                           />
@@ -838,6 +971,35 @@ export default function NewTeacher() {
                   <div className="md:col-span-2">
                     <FormField label="About You" name="about" value={formData.about} onChange={handleChange} rows={4} placeholder="Tell us about yourself..." />
                   </div>
+
+                  {(formData.workHistory?.length > 0 ||
+                    formData.boards?.length > 0 ||
+                    formData.classLevels?.length > 0 ||
+                    formData.skills?.length > 0 ||
+                    formData.certifications?.length > 0 ||
+                    formData.achievements?.length > 0) && (
+                    <div className="md:col-span-2 p-4 rounded-xl bg-blue-50/50 border border-blue-100 space-y-2 text-xs text-gray-700">
+                      <div className="font-bold text-gray-900">Confirmed Additional Details to Save:</div>
+                      {formData.workHistory?.length > 0 && (
+                        <p><strong>Employment History:</strong> {formData.workHistory.map((w) => w.organization).join(', ')}</p>
+                      )}
+                      {formData.boards?.length > 0 && (
+                        <p><strong>Boards:</strong> {formData.boards.join(', ')}</p>
+                      )}
+                      {formData.classLevels?.length > 0 && (
+                        <p><strong>Class Levels:</strong> {formData.classLevels.join(', ')}</p>
+                      )}
+                      {formData.skills?.length > 0 && (
+                        <p><strong>Skills:</strong> {formData.skills.join(', ')}</p>
+                      )}
+                      {formData.certifications?.length > 0 && (
+                        <p><strong>Certifications:</strong> {formData.certifications.map((c) => c.name).join(', ')}</p>
+                      )}
+                      {formData.achievements?.length > 0 && (
+                        <p><strong>Achievements:</strong> {formData.achievements.join('; ')}</p>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 <div className="text-center text-sm text-gray-500 mt-6 bg-gray-50 p-3 rounded-lg border border-dashed border-gray-300">

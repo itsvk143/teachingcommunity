@@ -29,7 +29,7 @@ export default function LibraryPage() {
                 </div>
 
                 {/* Background Pattern */}
-                <div className="absolute inset-0 opacity-[0.03] bg-[url('https://www.transparenttextures.com/patterns/cubes.png')]" />
+                <div className="absolute inset-0 opacity-[0.04] bg-[radial-gradient(#1e293b_1px,transparent_1px)] [background-size:16px_16px]" />
 
                 <div className="p-10 pb-10 relative z-10 flex flex-col items-center">
                     {/* Icon Container with glowing effect */}

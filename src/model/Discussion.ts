@@ -11,11 +11,22 @@ export const DISCUSSION_REPORT_REASONS = [
 ] as const;
 
 export const MAX_REPORTS_PER_TARGET = 25;
+export const MAX_REPLIES_PER_THREAD = 500;
+
+export const DISCUSSION_REPORT_STATUSES = [
+    "pending",
+    "reviewed",
+    "dismissed",
+] as const;
+
+export type DiscussionReportStatus = (typeof DISCUSSION_REPORT_STATUSES)[number];
 
 export interface IDiscussionReport {
     reporterId: string;
     reason: (typeof DISCUSSION_REPORT_REASONS)[number];
     details?: string;
+    status?: DiscussionReportStatus;
+    moderatedAt?: Date | null;
     createdAt: Date;
 }
 
@@ -62,6 +73,12 @@ const ReportSchema = new Schema<IDiscussionReport>(
             required: true,
         },
         details: { type: String, trim: true, maxlength: 300, default: "" },
+        status: {
+            type: String,
+            enum: DISCUSSION_REPORT_STATUSES,
+            default: "pending",
+        },
+        moderatedAt: { type: Date, default: null },
         createdAt: { type: Date, default: Date.now },
     },
     { _id: false }

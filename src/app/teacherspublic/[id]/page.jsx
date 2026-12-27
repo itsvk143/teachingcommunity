@@ -34,11 +34,40 @@ async function getTeacher(id) {
   }
 }
 
+export async function generateMetadata(props) {
+  const params = await props.params;
+  const teacher = await getTeacher(params.id);
+  if (!teacher) {
+    return {
+      title: 'Educator Profile Not Found',
+      description: 'Requested educator profile could not be found on TeachingCommunity.',
+    };
+  }
+  const subjects = Array.isArray(teacher.subject)
+    ? teacher.subject.filter(Boolean).slice(0, 3).join(', ')
+    : teacher.subject || '';
+  const location = [teacher.city, teacher.state].filter(Boolean).join(', ');
+  const roleLabel = teacher.designation || 'Educator';
+  return {
+    title: `${teacher.name} — ${roleLabel}`,
+    description: [
+      `${teacher.name}, ${roleLabel}`,
+      subjects ? `teaching ${subjects}` : '',
+      location ? `in ${location}` : '',
+      'on TeachingCommunity.',
+    ]
+      .filter(Boolean)
+      .join(' '),
+  };
+}
+
 export default async function TeacherProfilePage(props) {
   const params = await props.params;
-  const rawTeacher = await getTeacher(params.id);
-  const session = await getServerSession(authOptions);
-  const viewer = await getViewerAccess();
+  const [rawTeacher, session] = await Promise.all([
+    getTeacher(params.id),
+    getServerSession(authOptions),
+  ]);
+  const viewer = await getViewerAccess(session?.user ?? null);
 
   if (!rawTeacher) {
     return (

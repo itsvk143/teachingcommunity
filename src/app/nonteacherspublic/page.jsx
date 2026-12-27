@@ -15,10 +15,13 @@ export default async function NonTeachersListRoot() {
     try {
         await dbConnect();
         const viewer = await getViewerAccess();
-        const staff = await NonTeacher.find({})
-            .sort({ createdAt: -1 })
-            .limit(1000)
-            .lean();
+        const query = NonTeacher.find({}).sort({ createdAt: -1 }).limit(1000);
+        if (!viewer.isAuthenticated) {
+            query.select(
+                '_id unique_id slug name jobRole categories category experience city state country photoUrl currentInstitute contactVisibility'
+            );
+        }
+        const staff = await query.lean();
 
         initialStaff = staff.map((s) => sanitizeNonTeacherListItem(s, viewer));
     } catch (error) {

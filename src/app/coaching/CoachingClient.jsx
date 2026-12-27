@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useDeferredValue } from 'react';
 import Link from 'next/link';
 import { useSession } from 'next-auth/react';
 import { Search, MapPin, Filter, X, BookOpen, GraduationCap } from 'lucide-react';
@@ -36,13 +36,14 @@ export default function CoachingClient({ initialCoachings }) {
     exam: '',
     course: ''
   });
+  const deferredFilters = useDeferredValue(filters);
   // Filtering Logic
   useEffect(() => {
     let result = coachings;
 
     // 1. Name Search
-    if (filters.name) {
-      const lowerName = filters.name.toLowerCase();
+    if (deferredFilters.name) {
+      const lowerName = deferredFilters.name.toLowerCase();
       result = result.filter(c =>
         (c.name || c.instituteName)?.toLowerCase().includes(lowerName) ||
         (c.brand_name)?.toLowerCase().includes(lowerName)
@@ -50,33 +51,33 @@ export default function CoachingClient({ initialCoachings }) {
     }
 
     // 2. State Filter
-    if (filters.state) {
-      result = result.filter(c => c.state === filters.state);
+    if (deferredFilters.state) {
+      result = result.filter(c => c.state === deferredFilters.state);
     }
 
     // 3. City Filter
-    if (filters.city) {
+    if (deferredFilters.city) {
       // Allow exact match or if the city string contains the filter (for dirty data)
-      result = result.filter(c => c.city === filters.city || c.location?.includes(filters.city));
+      result = result.filter(c => c.city === deferredFilters.city || c.location?.includes(deferredFilters.city));
     }
 
     // 4. Exam Filter (Check if selected exam is in the institute's exam_types array)
-    if (filters.exam) {
+    if (deferredFilters.exam) {
       result = result.filter(c =>
-        c.exam_types?.some(e => e === filters.exam) ||
-        (typeof c.exam_types === 'string' && c.exam_types.includes(filters.exam)) // Legacy support
+        c.exam_types?.some(e => e === deferredFilters.exam) ||
+        (typeof c.exam_types === 'string' && c.exam_types.includes(deferredFilters.exam)) // Legacy support
       );
     }
 
     // 5. Course Filter (Check if selected course is in courses_offered)
-    if (filters.course) {
+    if (deferredFilters.course) {
       result = result.filter(c =>
-        c.courses_offered?.some(course => course === filters.course)
+        c.courses_offered?.some(course => course === deferredFilters.course)
       );
     }
 
     setFiltered(result);
-  }, [filters, coachings]);
+  }, [deferredFilters, coachings]);
 
   // Handlers
   const handleFilterChange = (e) => {
@@ -259,6 +260,10 @@ export default function CoachingClient({ initialCoachings }) {
                               <img
                                 src={logo}
                                 alt={`${name || 'Institute'} Logo`}
+                                width={56}
+                                height={56}
+                                loading="lazy"
+                                decoding="async"
                                 className="w-full h-full object-contain p-1"
                                 onError={(e) => {
                                   e.currentTarget.onerror = null;

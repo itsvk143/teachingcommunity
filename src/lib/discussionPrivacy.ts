@@ -1,36 +1,10 @@
 import { canRoleAccessDiscussionCategory } from '@/lib/discussionCategories';
+import { DISCUSSION_LIMITS } from '@/lib/discussionLimits';
 import { checkEndpointRateLimit, getClientIp } from '@/lib/privacy';
 import type { SessionUser } from '@/lib/security';
-import { DISCUSSION_REPORT_REASONS, MAX_REPORTS_PER_TARGET } from '@/model/Discussion';
+import { DISCUSSION_REPORT_REASONS } from '@/model/Discussion';
 
-export const DISCUSSION_LIMITS = {
-  MAX_CREATE_BODY_BYTES: 32 * 1024,
-  MAX_EDIT_BODY_BYTES: 32 * 1024,
-  MAX_REPLY_BODY_BYTES: 16 * 1024,
-  MAX_VOTE_BODY_BYTES: 1024,
-  MAX_REPORT_BODY_BYTES: 2048,
-  MIN_TITLE_LENGTH: 3,
-  MAX_TITLE_LENGTH: 200,
-  MIN_CONTENT_LENGTH: 5,
-  MAX_CONTENT_LENGTH: 5000,
-  MIN_REPLY_LENGTH: 1,
-  MAX_REPLY_LENGTH: 3000,
-  MAX_REPORT_DETAILS_LENGTH: 300,
-  DEFAULT_PAGE_SIZE: 20,
-  MAX_PAGE_SIZE: 50,
-  DEFAULT_REPLIES_PAGE_SIZE: 50,
-  MAX_REPLIES_PAGE_SIZE: 50,
-  MAX_REPORTS_PER_TARGET,
-  RATE_LIMITS: {
-    list: { maxRequests: 120, windowMs: 60_000 },
-    detail: { maxRequests: 120, windowMs: 60_000 },
-    create: { maxRequests: 10, windowMs: 60_000 },
-    edit: { maxRequests: 20, windowMs: 60_000 },
-    reply: { maxRequests: 25, windowMs: 60_000 },
-    vote: { maxRequests: 60, windowMs: 60_000 },
-    report: { maxRequests: 10, windowMs: 60_000 },
-  },
-} as const;
+export { DISCUSSION_LIMITS };
 
 export type DiscussionRateAction = keyof typeof DISCUSSION_LIMITS.RATE_LIMITS;
 
@@ -66,6 +40,18 @@ export function enforceDiscussionRateLimit(
   const config = DISCUSSION_LIMITS.RATE_LIMITS[action];
   const actorKey = userId && String(userId).trim() ? String(userId).trim() : getClientIp(req);
   return checkEndpointRateLimit(`discussion:${action}:${actorKey}`, config.maxRequests, config.windowMs);
+}
+
+export function rateLimitExceededResponse(
+  action: DiscussionRateAction,
+  message = 'Too many requests. Please wait a moment and try again.'
+) {
+  const retryAfter = Math.ceil(DISCUSSION_LIMITS.RATE_LIMITS[action].windowMs / 1000);
+  return {
+    status: 429 as const,
+    body: { error: message, retryAfterSeconds: retryAfter },
+    headers: { 'Retry-After': String(retryAfter) },
+  };
 }
 
 export function parseBoundedPagination(
@@ -396,7 +382,8 @@ export function serializeDiscussionDetail(
   const canAccessCategory = canRoleAccessDiscussionCategory(viewer.role, category);
   const threadAuthorId = raw.authorId ? String(raw.authorId) : '';
   const allReplies = Array.isArray(raw.replies) ? raw.replies : [];
-  const totalReplies = allReplies.length;
+  const hasServerPreSlicedCount = typeof raw.replyCount === 'number' && Number.isFinite(raw.replyCount);
+  const totalReplies = hasServerPreSlicedCount ? (raw.replyCount as number) : allReplies.length;
 
   let slicedReplies = allReplies;
   let repliesPaginationMeta:
@@ -411,10 +398,11 @@ export function serializeDiscussionDetail(
     | undefined;
 
   if (replyPagination) {
-    slicedReplies = allReplies.slice(
-      replyPagination.skip,
-      replyPagination.skip + replyPagination.limit
-    );
+    // Support both pre-sliced MongoDB $slice docs (with numeric replyCount) and full in-memory docs
+    const alreadySliced = hasServerPreSlicedCount && allReplies.length <= replyPagination.limit && (replyPagination.skip > 0 || totalReplies > allReplies.length);
+    slicedReplies = alreadySliced
+      ? allReplies
+      : allReplies.slice(replyPagination.skip, replyPagination.skip + replyPagination.limit);
     const totalPages = Math.max(1, Math.ceil(totalReplies / replyPagination.limit));
     repliesPaginationMeta = {
       page: replyPagination.page,

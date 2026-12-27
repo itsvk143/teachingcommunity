@@ -15,11 +15,14 @@ export default async function TeachersListRoot() {
     try {
         await dbConnect();
         const viewer = await getViewerAccess();
-        // Fetch top 1000 teachers and sanitize fields server-side before passing to client
-        const teachers = await Teacher.find({})
-            .sort({ sequence: 1, createdAt: 1 })
-            .limit(1000)
-            .lean();
+        // Fetch top 1000 teachers; project card fields for unauthenticated directory visitors to cut payload size
+        const query = Teacher.find({}).sort({ sequence: 1, createdAt: 1 }).limit(1000);
+        if (!viewer.isAuthenticated) {
+            query.select(
+                '_id unique_id slug name designation subject categories category experience country city state exams photoUrl currentInstitute currentlyWorkingIn languages isVerified sequence contactVisibility'
+            );
+        }
+        const teachers = await query.lean();
 
         initialTeachers = teachers.map((t) => sanitizeTeacherListItem(t, viewer));
     } catch (error) {

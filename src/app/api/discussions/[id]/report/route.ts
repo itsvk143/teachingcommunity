@@ -8,6 +8,7 @@ import {
   DISCUSSION_LIMITS,
   enforceDiscussionRateLimit,
   parseJsonBodyWithLimit,
+  rateLimitExceededResponse,
   validateReportPayload,
 } from '@/lib/discussionPrivacy';
 
@@ -34,10 +35,8 @@ export async function POST(
     }
 
     if (!enforceDiscussionRateLimit('report', req, userId)) {
-      return NextResponse.json(
-        { error: 'Too many report submissions. Please wait before trying again.' },
-        { status: 429 }
-      );
+      const rl = rateLimitExceededResponse('report', 'Too many report submissions. Please wait before trying again.');
+      return NextResponse.json(rl.body, { status: rl.status, headers: rl.headers });
     }
 
     const { id } = await params;

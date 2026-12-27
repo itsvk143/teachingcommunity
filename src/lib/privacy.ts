@@ -16,22 +16,52 @@ export interface ViewerAccess {
 
 const SENSITIVE_RATE_LIMIT_STORE = new Map<string, { count: number; resetAt: number }>();
 
+function pruneRateLimitStore(now: number) {
+  if (SENSITIVE_RATE_LIMIT_STORE.size < 250) return;
+  for (const [k, v] of SENSITIVE_RATE_LIMIT_STORE.entries()) {
+    if (now > v.resetAt) {
+      SENSITIVE_RATE_LIMIT_STORE.delete(k);
+    }
+  }
+}
+
+export function checkEndpointRateLimitWithMeta(
+  key: string,
+  maxRequests = 30,
+  windowMs = 60_000
+): { allowed: boolean; remaining: number; retryAfterSeconds: number } {
+  const now = Date.now();
+  pruneRateLimitStore(now);
+  const entry = SENSITIVE_RATE_LIMIT_STORE.get(key);
+  if (!entry || now > entry.resetAt) {
+    SENSITIVE_RATE_LIMIT_STORE.set(key, { count: 1, resetAt: now + windowMs });
+    return {
+      allowed: true,
+      remaining: Math.max(0, maxRequests - 1),
+      retryAfterSeconds: Math.ceil(windowMs / 1000),
+    };
+  }
+  if (entry.count >= maxRequests) {
+    return {
+      allowed: false,
+      remaining: 0,
+      retryAfterSeconds: Math.max(1, Math.ceil((entry.resetAt - now) / 1000)),
+    };
+  }
+  entry.count += 1;
+  return {
+    allowed: true,
+    remaining: Math.max(0, maxRequests - entry.count),
+    retryAfterSeconds: Math.max(1, Math.ceil((entry.resetAt - now) / 1000)),
+  };
+}
+
 export function checkEndpointRateLimit(
   key: string,
   maxRequests = 30,
   windowMs = 60_000
 ): boolean {
-  const now = Date.now();
-  const entry = SENSITIVE_RATE_LIMIT_STORE.get(key);
-  if (!entry || now > entry.resetAt) {
-    SENSITIVE_RATE_LIMIT_STORE.set(key, { count: 1, resetAt: now + windowMs });
-    return true;
-  }
-  if (entry.count >= maxRequests) {
-    return false;
-  }
-  entry.count += 1;
-  return true;
+  return checkEndpointRateLimitWithMeta(key, maxRequests, windowMs).allowed;
 }
 
 export function getClientIp(req: Request): string {
@@ -204,6 +234,11 @@ export function sanitizeTeacherDetail(doc: unknown, viewer: ViewerAccess): Recor
     photoUrl: normalizeImageUrl(raw.photoUrl),
     about: raw.about,
     workHistory: Array.isArray(raw.workHistory) ? raw.workHistory : [],
+    ...(Array.isArray(raw.boards) ? { boards: raw.boards } : {}),
+    ...(Array.isArray(raw.classLevels) ? { classLevels: raw.classLevels } : {}),
+    ...(Array.isArray(raw.skills) ? { skills: raw.skills } : {}),
+    ...(Array.isArray(raw.certifications) ? { certifications: raw.certifications } : {}),
+    ...(Array.isArray(raw.achievements) ? { achievements: raw.achievements } : {}),
     qualifications: raw.qualifications,
     maxQualification: raw.maxQualification,
     graduationQualification: raw.graduationQualification,

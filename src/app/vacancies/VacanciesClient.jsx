@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useDeferredValue } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Briefcase, MapPin, Building2, Clock, Plus, X, Search, Filter, Loader2 } from 'lucide-react';
@@ -382,36 +382,39 @@ export default function VacanciesClient({ initialVacancies }) {
     setFilters({ ...filters, [e.target.name]: e.target.value });
   };
 
+  const deferredSearchTerm = useDeferredValue(searchTerm);
+  const deferredFilters = useDeferredValue(filters);
+
   // Filter vacancies
   const filteredVacancies = vacancies.filter(job => {
     // Global Search
     const matchesSearch =
-      searchTerm === '' ||
-      job.jobTitle.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      job.companyName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      job.location.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (job.city && job.city.toLowerCase().includes(searchTerm.toLowerCase())) ||
-      (job.state && job.state.toLowerCase().includes(searchTerm.toLowerCase()));
+      deferredSearchTerm === '' ||
+      job.jobTitle.toLowerCase().includes(deferredSearchTerm.toLowerCase()) ||
+      job.companyName.toLowerCase().includes(deferredSearchTerm.toLowerCase()) ||
+      job.location.toLowerCase().includes(deferredSearchTerm.toLowerCase()) ||
+      (job.city && job.city.toLowerCase().includes(deferredSearchTerm.toLowerCase())) ||
+      (job.state && job.state.toLowerCase().includes(deferredSearchTerm.toLowerCase()));
 
     // Advanced Filters
-    const matchesState = filters.state === '' || (job.state && job.state === filters.state);
-    const matchesCity = filters.city === '' || (job.city && job.city.toLowerCase().includes(filters.city.toLowerCase()));
-    const matchesCompany = filters.company === '' || job.companyName.toLowerCase().includes(filters.company.toLowerCase());
+    const matchesState = deferredFilters.state === '' || (job.state && job.state === deferredFilters.state);
+    const matchesCity = deferredFilters.city === '' || (job.city && job.city.toLowerCase().includes(deferredFilters.city.toLowerCase()));
+    const matchesCompany = deferredFilters.company === '' || job.companyName.toLowerCase().includes(deferredFilters.company.toLowerCase());
     // For array matches: if filter isn't empty, check if array contains exactly that string or matches partially
-    const matchesSubject = filters.subject === '' || (job.subject && job.subject.toLowerCase().includes(filters.subject.toLowerCase()));
+    const matchesSubject = deferredFilters.subject === '' || (job.subject && job.subject.toLowerCase().includes(deferredFilters.subject.toLowerCase()));
 
-    const matchesExam = filters.exam === '' || (() => {
+    const matchesExam = deferredFilters.exam === '' || (() => {
       // In the filter panel, user selects ONE exam to filter by (filters.exam is a string)
       // We check if the job.exam array contains this string (or if job.subject contains it, via the mapped allowed logic)
 
       let allowedSubjects = [];
       Object.values(TEACHING_CATEGORIES).forEach(category => {
-        const found = category.exam_subject_map?.find(e => e.exam_name === filters.exam);
+        const found = category.exam_subject_map?.find(e => e.exam_name === deferredFilters.exam);
         if (found) allowedSubjects = [...allowedSubjects, ...found.subjects];
       });
 
       // Also check if the job explicitly lists this exam in its array
-      const directlyMatchesExam = Array.isArray(job.exam) ? job.exam.includes(filters.exam) : false;
+      const directlyMatchesExam = Array.isArray(job.exam) ? job.exam.includes(deferredFilters.exam) : false;
 
       return directlyMatchesExam || (job.subject && allowedSubjects.some(sub =>
         job.subject.toLowerCase().includes(sub.toLowerCase()) || sub.toLowerCase().includes(job.subject.toLowerCase())
@@ -420,8 +423,8 @@ export default function VacanciesClient({ initialVacancies }) {
 
 
 
-    const matchesExperience = filters.experience === '' || job.experience === filters.experience;
-    const matchesSalary = filters.salary === '' || job.salary === filters.salary;
+    const matchesExperience = deferredFilters.experience === '' || job.experience === deferredFilters.experience;
+    const matchesSalary = deferredFilters.salary === '' || job.salary === deferredFilters.salary;
 
     // Category Filter
     const matchesCategory = job.vacancyCategory ? job.vacancyCategory === viewCategory : (viewCategory === 'Teaching'); // Default to Teaching if undefined

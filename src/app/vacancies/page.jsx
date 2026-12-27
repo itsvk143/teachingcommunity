@@ -26,10 +26,11 @@ export default async function VacanciesPageRoot() {
     let initialVacancies = [];
     try {
         await dbConnect();
-        // Fetch only approved vacancies for public viewing
+        // Fetch only approved vacancies for public viewing (bounded for M0/SSR performance)
         const vacancies = await Vacancy.find({ isApproved: true })
             .populate({ path: 'postedBy', model: User, select: 'name' })
             .sort({ createdAt: -1 })
+            .limit(200)
             .lean();
 
         // Serialize MongoDB objects (ObjectId, Date) to pass safely to Client Components

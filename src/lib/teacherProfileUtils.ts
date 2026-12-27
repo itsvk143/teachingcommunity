@@ -365,3 +365,56 @@ export function groupExamsByCategory(rawExams: unknown): ExamGroup[] {
 
   return ordered;
 }
+
+export interface CertificationEntry {
+  name: string;
+  issuer?: string;
+  year?: string;
+}
+
+/**
+ * Validates and normalizes optional structured arrays (boards, classLevels, skills, achievements, certifications).
+ */
+export function validateTeacherSupplementalFields(
+  payload: Record<string, unknown>
+): { ok: true } | { ok: false; error: string } {
+  for (const listKey of ['boards', 'classLevels', 'skills', 'achievements'] as const) {
+    if (payload[listKey] !== undefined) {
+      if (!Array.isArray(payload[listKey])) {
+        return { ok: false, error: `${listKey} must be an array` };
+      }
+      payload[listKey] = Array.from(
+        new Set(
+          (payload[listKey] as unknown[])
+            .filter((v): v is string => typeof v === 'string')
+            .map((v) => v.trim().slice(0, 120))
+            .filter(Boolean)
+        )
+      ).slice(0, 40);
+    }
+  }
+
+  if (payload.certifications !== undefined) {
+    if (!Array.isArray(payload.certifications)) {
+      return { ok: false, error: 'certifications must be an array' };
+    }
+    const sanitized: CertificationEntry[] = [];
+    for (const rawItem of payload.certifications) {
+      if (!rawItem || typeof rawItem !== 'object') continue;
+      const item = rawItem as Record<string, unknown>;
+      const name = typeof item.name === 'string' ? item.name.trim().slice(0, 160) : '';
+      if (!name) continue;
+      const issuer = typeof item.issuer === 'string' ? item.issuer.trim().slice(0, 160) : '';
+      const year = typeof item.year === 'string' ? item.year.trim().slice(0, 10) : '';
+      sanitized.push({
+        name,
+        ...(issuer ? { issuer } : {}),
+        ...(year ? { year } : {}),
+      });
+      if (sanitized.length >= 30) break;
+    }
+    payload.certifications = sanitized;
+  }
+
+  return { ok: true };
+}

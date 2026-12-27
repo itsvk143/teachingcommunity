@@ -2,15 +2,24 @@
 
 import { signOut, useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
+import dynamic from "next/dynamic";
 import { Briefcase, ChevronDown, GraduationCap, Building2, School, Users, LogOut, Plus, Pencil, Trash2, Home, BookOpen, Clock, MapPin, Mail, AlertCircle, RefreshCw } from "lucide-react";
-import TeacherProfileView from "@/components/TeacherProfileView";
-import NonTeacherProfileView from "@/components/NonTeacherProfileView";
-import CoachingProfileView from "@/components/CoachingProfileView";
-import SchoolProfileView from "@/components/SchoolProfileView";
-import ParentProfileView from "@/components/ParentProfileView";
-import StudentProfileView from "@/components/StudentProfileView";
-import ConsultantProfileView from "@/components/ConsultantProfileView";
+
+const ProfileViewSkeleton = () => (
+  <div className="bg-white rounded-2xl border border-gray-100 p-6 animate-pulse space-y-4">
+    <div className="h-24 bg-gray-100 rounded-xl" />
+    <div className="h-32 bg-gray-100 rounded-xl" />
+  </div>
+);
+
+const TeacherProfileView = dynamic(() => import("@/components/TeacherProfileView"), { loading: ProfileViewSkeleton });
+const NonTeacherProfileView = dynamic(() => import("@/components/NonTeacherProfileView"), { loading: ProfileViewSkeleton });
+const CoachingProfileView = dynamic(() => import("@/components/CoachingProfileView"), { loading: ProfileViewSkeleton });
+const SchoolProfileView = dynamic(() => import("@/components/SchoolProfileView"), { loading: ProfileViewSkeleton });
+const ParentProfileView = dynamic(() => import("@/components/ParentProfileView"), { loading: ProfileViewSkeleton });
+const StudentProfileView = dynamic(() => import("@/components/StudentProfileView"), { loading: ProfileViewSkeleton });
+const ConsultantProfileView = dynamic(() => import("@/components/ConsultantProfileView"), { loading: ProfileViewSkeleton });
 
 // Helper to calculate completion percentage dynamically
 const calculateCompletion = (profile) => {
@@ -67,6 +76,7 @@ export default function Dashboard() {
 
   const userEmail = session?.user?.email || "";
   const userId = session?.user?.id || "";
+  const prefetchRef = useRef({ profiles: null, activity: null });
 
   const fetchWithTimeout = useCallback(async (url, parentSignal, timeoutMs = 8000, fetchOptions = {}) => {
     const timeoutController = new AbortController();
@@ -109,6 +119,20 @@ export default function Dashboard() {
     }
   }, []);
 
+  // Start dashboard API fetches immediately in parallel with session check to avoid a 2-RTT waterfall
+  useEffect(() => {
+    if (!prefetchRef.current.profiles) {
+      prefetchRef.current.profiles = fetchWithTimeout("/api/dashboard?section=profiles", undefined, 8000)
+        .then((data) => ({ ok: true, data }))
+        .catch((error) => ({ ok: false, error }));
+    }
+    if (!prefetchRef.current.activity) {
+      prefetchRef.current.activity = fetchWithTimeout("/api/dashboard?section=activity", undefined, 8000)
+        .then((data) => ({ ok: true, data }))
+        .catch((error) => ({ ok: false, error }));
+    }
+  }, [fetchWithTimeout]);
+
   // Guard against stuck NextAuth session loading on degraded connections
   useEffect(() => {
     if (status !== "loading") {
@@ -150,7 +174,17 @@ export default function Dashboard() {
       setSessionError("");
 
       try {
-        const data = await fetchWithTimeout("/api/dashboard?section=profiles", controller.signal, 8000);
+        let data = null;
+        if (retryProfilesTick === 0 && prefetchRef.current.profiles) {
+          const prefetched = await prefetchRef.current.profiles;
+          prefetchRef.current.profiles = null;
+          if (prefetched?.ok) {
+            data = prefetched.data;
+          }
+        }
+        if (!data) {
+          data = await fetchWithTimeout("/api/dashboard?section=profiles", controller.signal, 8000);
+        }
         if (!active || controller.signal.aborted) return;
 
         setTeacherProfile(data?.teacherProfile || null);
@@ -216,7 +250,17 @@ export default function Dashboard() {
       setActivityError("");
 
       try {
-        const data = await fetchWithTimeout("/api/dashboard?section=activity", controller.signal, 8000);
+        let data = null;
+        if (retryActivityTick === 0 && prefetchRef.current.activity) {
+          const prefetched = await prefetchRef.current.activity;
+          prefetchRef.current.activity = null;
+          if (prefetched?.ok) {
+            data = prefetched.data;
+          }
+        }
+        if (!data) {
+          data = await fetchWithTimeout("/api/dashboard?section=activity", controller.signal, 8000);
+        }
         if (!active || controller.signal.aborted) return;
 
         setHomeTuitions(Array.isArray(data?.homeTuitions) ? data.homeTuitions : []);

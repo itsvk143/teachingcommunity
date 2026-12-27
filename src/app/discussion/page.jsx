@@ -34,6 +34,7 @@ export default async function DiscussionPage() {
                 initialPagination={emptyPagination}
                 allowedCategories={[]}
                 isUnregistered={true}
+                accessState="unregistered"
             />
         );
     }
@@ -47,6 +48,8 @@ export default async function DiscussionPage() {
                 initialPagination={emptyPagination}
                 allowedCategories={[]}
                 isUnregistered={true}
+                accessState="suspended"
+                suspensionMessage={suspension.message || "Your account is currently suspended from participating in discussions."}
             />
         );
     }
@@ -86,6 +89,7 @@ export default async function DiscussionPage() {
             }}
             allowedCategories={allowedCategories}
             isUnregistered={false}
+            accessState="active"
         />
     );
 }

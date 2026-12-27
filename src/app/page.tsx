@@ -1,6 +1,6 @@
 import React from "react";
 import Link from "next/link";
-import { GraduationCap, Mail, MessageSquare } from "lucide-react";
+import { GraduationCap, Mail } from "lucide-react";
 
 import HeroSection from "@/components/home/HeroSection";
 import StatsSection from "@/components/home/StatsSection";
@@ -8,6 +8,7 @@ import BentoFeatures from "@/components/home/BentoFeatures";
 import CategoriesSection from "@/components/home/CategoriesSection";
 import TestimonialsSection from "@/components/home/TestimonialSection";
 import HomeCtaButton from "@/components/home/HomeCtaButton";
+import FooterDiscussionLink from "@/components/home/FooterDiscussionLink";
 import { getPublicStats } from "@/lib/publicStats";
 
 export const dynamic = "force-dynamic";
@@ -108,13 +109,7 @@ export default async function Home() {
               >
                 <Mail className="w-4 h-4" aria-hidden="true" />
               </Link>
-              <Link
-                href="/discussion"
-                aria-label="Join TeachingCommunity Discussions"
-                className="w-10 h-10 bg-gray-100 rounded-full flex items-center justify-center text-gray-600 hover:bg-blue-600 hover:text-white transition-colors"
-              >
-                <MessageSquare className="w-4 h-4" aria-hidden="true" />
-              </Link>
+              <FooterDiscussionLink />
             </div>
           </div>
         </div>

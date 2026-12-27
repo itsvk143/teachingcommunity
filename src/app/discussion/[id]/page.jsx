@@ -5,6 +5,7 @@ import { useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { getCategoryDisplayLabel } from "@/lib/discussionCategories";
+import { DISCUSSION_LIMITS } from "@/lib/discussionLimits";
 import {
     ArrowLeft,
     MessageSquare,
@@ -20,6 +21,7 @@ import {
     Pencil,
     Flag,
     AlertCircle,
+    CheckCircle2,
     ChevronLeft,
     ChevronRight,
 } from "lucide-react";
@@ -43,10 +45,14 @@ export default function DiscussionThread({ params }) {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
     const [errorStatus, setErrorStatus] = useState(null);
+    const [errorCode, setErrorCode] = useState(null);
 
     const [replyContent, setReplyContent] = useState("");
     const [replyLoading, setReplyLoading] = useState(false);
     const [replyError, setReplyError] = useState(null);
+
+    // Inline notifications replacing native alerts
+    const [moderationNotice, setModerationNotice] = useState(null); // { type: 'success' | 'error', message: string }
 
     // Vote reliability & rollback state
     const [pendingVotes, setPendingVotes] = useState({});
@@ -58,10 +64,14 @@ export default function DiscussionThread({ params }) {
     const [editThreadSaving, setEditThreadSaving] = useState(false);
     const [editThreadError, setEditThreadError] = useState(null);
 
-    // Reply edit state
+    // Reply edit state (dedicated error state, never stored in voteError)
     const [editingReplyId, setEditingReplyId] = useState(null);
     const [editReplyContent, setEditReplyContent] = useState("");
     const [editReplySaving, setEditReplySaving] = useState(false);
+    const [editReplyError, setEditReplyError] = useState(null);
+
+    // Delete confirmation modal state (replaces window.confirm)
+    const [deleteTarget, setDeleteTarget] = useState(null); // { type: 'thread' | 'reply', replyId?: string }
 
     // Reporting modal state
     const [reportTarget, setReportTarget] = useState(null); // { replyId: string | null, label: string }
@@ -77,15 +87,22 @@ export default function DiscussionThread({ params }) {
 
     const reportSelectRef = useRef(null);
     const suspendCloseRef = useRef(null);
+    const deleteCancelRef = useRef(null);
     const lastTriggerRef = useRef(null);
 
+    const closeAllModals = () => {
+        setReportTarget(null);
+        setShowSuspendModal(false);
+        setDeleteTarget(null);
+        const trigger = lastTriggerRef.current;
+        setTimeout(() => trigger?.focus?.(), 0);
+    };
+
     useEffect(() => {
-        if (!reportTarget && !showSuspendModal) return;
+        if (!reportTarget && !showSuspendModal && !deleteTarget) return;
         const onKeyDown = (e) => {
             if (e.key === "Escape") {
-                setReportTarget(null);
-                setShowSuspendModal(false);
-                lastTriggerRef.current?.focus?.();
+                closeAllModals();
             }
         };
         document.addEventListener("keydown", onKeyDown);
@@ -93,9 +110,11 @@ export default function DiscussionThread({ params }) {
             setTimeout(() => reportSelectRef.current?.focus(), 0);
         } else if (showSuspendModal) {
             setTimeout(() => suspendCloseRef.current?.focus(), 0);
+        } else if (deleteTarget) {
+            setTimeout(() => deleteCancelRef.current?.focus(), 0);
         }
         return () => document.removeEventListener("keydown", onKeyDown);
-    }, [reportTarget, showSuspendModal]);
+    }, [reportTarget, showSuspendModal, deleteTarget]);
 
     useEffect(() => {
         fetchThread(1);
@@ -106,11 +125,13 @@ export default function DiscussionThread({ params }) {
         setLoading(true);
         setError(null);
         setErrorStatus(null);
+        setErrorCode(null);
         try {
             const res = await fetch(`/api/discussions/${id}?replyPage=${replyPage}`);
             const data = await res.json().catch(() => null);
             if (!res.ok) {
                 setErrorStatus(res.status);
+                setErrorCode(data?.code || null);
                 throw new Error(data?.error || (res.status === 404 ? "Discussion not found." : "Unable to load discussion."));
             }
             setThread(data);
@@ -124,7 +145,11 @@ export default function DiscussionThread({ params }) {
 
     const handleReplySubmit = async (e) => {
         e.preventDefault();
-        if (!replyContent.trim()) return;
+        const trimmed = replyContent.trim();
+        if (trimmed.length < DISCUSSION_LIMITS.MIN_REPLY_LENGTH || trimmed.length > DISCUSSION_LIMITS.MAX_REPLY_LENGTH) {
+            setReplyError(`Reply must be between ${DISCUSSION_LIMITS.MIN_REPLY_LENGTH} and ${DISCUSSION_LIMITS.MAX_REPLY_LENGTH} characters.`);
+            return;
+        }
 
         setReplyLoading(true);
         setReplyError(null);
@@ -133,7 +158,7 @@ export default function DiscussionThread({ params }) {
             const res = await fetch(`/api/discussions/${id}/reply`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ content: replyContent }),
+                body: JSON.stringify({ content: trimmed }),
             });
 
             const data = await res.json().catch(() => null);
@@ -141,12 +166,33 @@ export default function DiscussionThread({ params }) {
                 throw new Error(data?.error || "Failed to post reply");
             }
 
-            setThread((prev) => ({
-                ...prev,
-                replyCount: (prev.replyCount ?? prev.replies?.length ?? 0) + 1,
-                replies: [...(prev.replies || []), data],
-            }));
             setReplyContent("");
+            const currentPag = thread?.repliesPagination;
+            const pageLimit = currentPag?.limit || DISCUSSION_LIMITS.DEFAULT_REPLIES_PAGE_SIZE;
+            const newTotal = (thread?.replyCount ?? thread?.replies?.length ?? 0) + 1;
+            const latestPage = Math.max(1, Math.ceil(newTotal / pageLimit));
+
+            // Keep reply ordering consistent: if viewing an earlier page or page overflowed, load the latest page
+            if (currentPag && (currentPag.page < latestPage || (thread?.replies?.length || 0) >= pageLimit)) {
+                await fetchThread(latestPage);
+            } else {
+                setThread((prev) => ({
+                    ...prev,
+                    replyCount: newTotal,
+                    replies: [...(prev?.replies || []), data],
+                    ...(prev?.repliesPagination
+                        ? {
+                              repliesPagination: {
+                                  ...prev.repliesPagination,
+                                  total: newTotal,
+                                  totalPages: latestPage,
+                                  hasNextPage: prev.repliesPagination.page < latestPage,
+                              },
+                          }
+                        : {}),
+                }));
+            }
+            setModerationNotice({ type: "success", message: "Reply posted." });
         } catch (err) {
             setReplyError(err.message);
         } finally {
@@ -230,7 +276,6 @@ export default function DiscussionThread({ params }) {
                 ),
             }));
         } catch (err) {
-            // Restore snapshot on any failure
             setThread((prev) => ({
                 ...prev,
                 replies: prev.replies.map((r) => (r._id === replyId ? { ...r, ...snapshot } : r)),
@@ -281,7 +326,6 @@ export default function DiscussionThread({ params }) {
                 userVote: voteData.userVote ?? null,
             }));
         } catch (err) {
-            // Restore snapshot on any failure
             setThread((prev) => ({ ...prev, ...snapshot }));
             setVoteError(err?.message || "Failed to record vote. Reverted.");
         } finally {
@@ -302,20 +346,40 @@ export default function DiscussionThread({ params }) {
 
     const handleSaveThreadEdit = async (e) => {
         e.preventDefault();
+        const trimmedTitle = editThreadForm.title.trim();
+        const trimmedContent = editThreadForm.content.trim();
+        if (
+            trimmedTitle.length < DISCUSSION_LIMITS.MIN_TITLE_LENGTH ||
+            trimmedTitle.length > DISCUSSION_LIMITS.MAX_TITLE_LENGTH ||
+            trimmedContent.length < DISCUSSION_LIMITS.MIN_CONTENT_LENGTH ||
+            trimmedContent.length > DISCUSSION_LIMITS.MAX_CONTENT_LENGTH
+        ) {
+            setEditThreadError(
+                `Title must be ${DISCUSSION_LIMITS.MIN_TITLE_LENGTH}-${DISCUSSION_LIMITS.MAX_TITLE_LENGTH} chars and content must be ${DISCUSSION_LIMITS.MIN_CONTENT_LENGTH}-${DISCUSSION_LIMITS.MAX_CONTENT_LENGTH} chars.`
+            );
+            return;
+        }
+
         setEditThreadSaving(true);
         setEditThreadError(null);
         try {
-            const res = await fetch(`/api/discussions/${id}`, {
-                method: "PATCH",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(editThreadForm),
-            });
+            const currentPage = thread?.repliesPagination?.page || 1;
+            const currentLimit = thread?.repliesPagination?.limit || DISCUSSION_LIMITS.DEFAULT_REPLIES_PAGE_SIZE;
+            const res = await fetch(
+                `/api/discussions/${id}?replyPage=${currentPage}&replyLimit=${currentLimit}`,
+                {
+                    method: "PATCH",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ title: trimmedTitle, content: trimmedContent }),
+                }
+            );
             const data = await res.json().catch(() => null);
             if (!res.ok) {
                 throw new Error(data?.error || "Failed to update discussion");
             }
             setThread(data);
             setEditingThread(false);
+            setModerationNotice({ type: "success", message: "Discussion updated." });
         } catch (err) {
             setEditThreadError(err.message);
         } finally {
@@ -324,18 +388,24 @@ export default function DiscussionThread({ params }) {
     };
 
     const startEditReply = (reply) => {
+        setEditReplyError(null);
         setEditingReplyId(reply._id);
         setEditReplyContent(reply.content || "");
     };
 
     const handleSaveReplyEdit = async (replyId) => {
-        if (!editReplyContent.trim()) return;
+        const trimmed = editReplyContent.trim();
+        if (trimmed.length < DISCUSSION_LIMITS.MIN_REPLY_LENGTH || trimmed.length > DISCUSSION_LIMITS.MAX_REPLY_LENGTH) {
+            setEditReplyError(`Reply must be between ${DISCUSSION_LIMITS.MIN_REPLY_LENGTH} and ${DISCUSSION_LIMITS.MAX_REPLY_LENGTH} characters.`);
+            return;
+        }
         setEditReplySaving(true);
+        setEditReplyError(null);
         try {
             const res = await fetch(`/api/discussions/${id}/reply/${replyId}`, {
                 method: "PATCH",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ content: editReplyContent }),
+                body: JSON.stringify({ content: trimmed }),
             });
             const data = await res.json().catch(() => null);
             if (!res.ok) {
@@ -347,53 +417,79 @@ export default function DiscussionThread({ params }) {
             }));
             setEditingReplyId(null);
             setEditReplyContent("");
+            setModerationNotice({ type: "success", message: "Reply updated." });
         } catch (err) {
-            setVoteError(err.message);
+            setEditReplyError(err.message);
         } finally {
             setEditReplySaving(false);
         }
     };
 
-    const handleDeleteThread = async () => {
-        if (!confirm("Are you sure you want to delete this discussion thread and all replies?")) return;
-        setActionLoading(true);
-        try {
-            const res = await fetch(`/api/discussions/${id}`, { method: "DELETE" });
-            if (!res.ok) {
-                const data = await res.json().catch(() => null);
-                throw new Error(data?.error || "Failed to delete discussion");
-            }
-            router.push("/discussion");
-        } catch (err) {
-            setVoteError(err.message);
-            setActionLoading(false);
-        }
+    const openDeleteConfirm = (target, triggerEl) => {
+        lastTriggerRef.current = triggerEl || document.activeElement;
+        setDeleteTarget(target);
     };
 
-    const handleDeleteReply = async (replyId) => {
-        if (!confirm("Are you sure you want to delete this reply?")) return;
+    const handleConfirmDelete = async () => {
+        if (!deleteTarget) return;
+        setActionLoading(true);
+        setModerationNotice(null);
+
         try {
+            if (deleteTarget.type === "thread") {
+                const res = await fetch(`/api/discussions/${id}`, { method: "DELETE" });
+                if (!res.ok) {
+                    const data = await res.json().catch(() => null);
+                    throw new Error(data?.error || "Failed to delete discussion");
+                }
+                closeAllModals();
+                router.push("/discussion");
+                return;
+            }
+
+            const replyId = deleteTarget.replyId;
             const res = await fetch(`/api/discussions/${id}/reply/${replyId}`, { method: "DELETE" });
             if (!res.ok) {
                 const data = await res.json().catch(() => null);
                 throw new Error(data?.error || "Failed to delete reply");
             }
-            setThread((prev) => ({
-                ...prev,
-                replyCount: Math.max(0, (prev.replyCount ?? prev.replies?.length ?? 1) - 1),
-                replies: prev.replies.filter((r) => r._id !== replyId),
-            }));
+
+            const pag = thread?.repliesPagination;
+            const remainingOnPage = (thread?.replies?.length || 1) - 1;
+            const nextPage = pag && remainingOnPage === 0 && pag.page > 1 ? pag.page - 1 : pag?.page || 1;
+            closeAllModals();
+
+            if (pag && pag.totalPages > 1) {
+                await fetchThread(nextPage);
+            } else {
+                setThread((prev) => ({
+                    ...prev,
+                    replyCount: Math.max(0, (prev.replyCount ?? prev.replies?.length ?? 1) - 1),
+                    replies: prev.replies.filter((r) => r._id !== replyId),
+                }));
+            }
+            setModerationNotice({ type: "success", message: "Reply deleted successfully." });
         } catch (err) {
-            setVoteError(err.message);
+            setModerationNotice({ type: "error", message: err.message });
+            closeAllModals();
+        } finally {
+            setActionLoading(false);
         }
     };
 
     // --- REPORTING ---
-    const openReportModal = (replyId = null, label = "this discussion") => {
+    const openReportModal = (replyId = null, label = "this discussion", triggerEl = null) => {
+        lastTriggerRef.current = triggerEl || document.activeElement;
         setReportTarget({ replyId, label });
         setReportReason("spam");
         setReportDetails("");
         setReportFeedback({ type: "", message: "" });
+    };
+
+    const openSuspendModal = (target, triggerEl = null) => {
+        lastTriggerRef.current = triggerEl || document.activeElement;
+        setSuspendTarget(target);
+        setShowSuspendModal(true);
     };
 
     const handleReportSubmit = async (e) => {
@@ -416,7 +512,7 @@ export default function DiscussionThread({ params }) {
                 throw new Error(data?.error || "Failed to submit report.");
             }
             setReportFeedback({ type: "success", message: data?.message || "Report submitted." });
-            setTimeout(() => setReportTarget(null), 1200);
+            setTimeout(() => closeAllModals(), 1100);
         } catch (err) {
             setReportFeedback({ type: "error", message: err.message });
         } finally {
@@ -428,6 +524,7 @@ export default function DiscussionThread({ params }) {
     const handleSuspendUser = async (duration) => {
         if (!suspendTarget.id) return;
         setActionLoading(true);
+        setModerationNotice(null);
         try {
             const res = await fetch(`/api/admin/users/${suspendTarget.id}/suspend`, {
                 method: "POST",
@@ -438,10 +535,14 @@ export default function DiscussionThread({ params }) {
                 const data = await res.json().catch(() => null);
                 throw new Error(data?.error || "Suspension failed");
             }
-            alert(`User suspended (${duration}) successfully.`);
-            setShowSuspendModal(false);
+            closeAllModals();
+            setModerationNotice({
+                type: "success",
+                message: `User restriction (${duration}) updated successfully.`,
+            });
         } catch (err) {
-            alert(err.message);
+            setModerationNotice({ type: "error", message: err.message });
+            closeAllModals();
         } finally {
             setActionLoading(false);
         }
@@ -477,6 +578,27 @@ export default function DiscussionThread({ params }) {
         }
 
         if (errorStatus === 403) {
+            const isSuspended = errorCode === "SUSPENDED" || /suspended/i.test(error || "");
+            if (isSuspended) {
+                return (
+                    <div className="min-h-screen bg-slate-50 pt-32 pb-12 flex flex-col items-center px-4">
+                        <div className="bg-white p-8 md:p-10 rounded-3xl shadow-sm border border-red-100 text-center max-w-md w-full">
+                            <div className="w-16 h-16 bg-red-50 rounded-full flex items-center justify-center mx-auto mb-5 border border-red-100">
+                                <Ban className="w-8 h-8 text-red-600" />
+                            </div>
+                            <h1 className="text-2xl font-bold text-gray-900 mb-3">Account Suspended</h1>
+                            <p className="text-gray-600 mb-6">{error || "Your account is currently suspended from viewing discussions."}</p>
+                            <Link
+                                href="/dashboard"
+                                className="inline-flex justify-center w-full sm:w-auto px-6 py-3 bg-gray-900 hover:bg-gray-800 text-white rounded-full font-bold text-sm"
+                            >
+                                Return to Dashboard
+                            </Link>
+                        </div>
+                    </div>
+                );
+            }
+
             return (
                 <div className="min-h-screen bg-slate-50 pt-32 pb-12 flex flex-col items-center px-4">
                     <div className="bg-white p-8 md:p-10 rounded-3xl shadow-sm border border-amber-100 text-center max-w-md w-full">
@@ -520,6 +642,19 @@ export default function DiscussionThread({ params }) {
         );
     }
 
+    const editTitleInvalid =
+        editThreadForm.title.trim().length < DISCUSSION_LIMITS.MIN_TITLE_LENGTH ||
+        editThreadForm.title.trim().length > DISCUSSION_LIMITS.MAX_TITLE_LENGTH;
+    const editContentInvalid =
+        editThreadForm.content.trim().length < DISCUSSION_LIMITS.MIN_CONTENT_LENGTH ||
+        editThreadForm.content.trim().length > DISCUSSION_LIMITS.MAX_CONTENT_LENGTH;
+    const replyInputInvalid =
+        replyContent.trim().length < DISCUSSION_LIMITS.MIN_REPLY_LENGTH ||
+        replyContent.trim().length > DISCUSSION_LIMITS.MAX_REPLY_LENGTH;
+    const editReplyInvalid =
+        editReplyContent.trim().length < DISCUSSION_LIMITS.MIN_REPLY_LENGTH ||
+        editReplyContent.trim().length > DISCUSSION_LIMITS.MAX_REPLY_LENGTH;
+
     return (
         <div className="min-h-screen bg-slate-50 relative pt-28 pb-12 overflow-hidden">
             <div className="absolute top-0 left-0 w-full h-[500px] bg-gradient-to-b from-blue-100/50 to-transparent pointer-events-none"></div>
@@ -532,13 +667,41 @@ export default function DiscussionThread({ params }) {
                     <ArrowLeft size={18} /> Back to Forum
                 </Link>
 
+                {moderationNotice && (
+                    <div
+                        role={moderationNotice.type === "error" ? "alert" : "status"}
+                        className={`mb-6 px-4 py-3 rounded-2xl border flex items-center justify-between gap-3 ${
+                            moderationNotice.type === "error"
+                                ? "bg-red-50 border-red-200 text-red-700"
+                                : "bg-green-50 border-green-200 text-green-800"
+                        }`}
+                    >
+                        <div className="flex items-center gap-2 text-sm font-semibold">
+                            {moderationNotice.type === "error" ? (
+                                <AlertCircle className="w-4 h-4 shrink-0" />
+                            ) : (
+                                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                            )}
+                            <span>{moderationNotice.message}</span>
+                        </div>
+                        <button
+                            type="button"
+                            onClick={() => setModerationNotice(null)}
+                            aria-label="Dismiss notification"
+                            className="p-1 rounded hover:bg-black/5"
+                        >
+                            <X className="w-4 h-4" />
+                        </button>
+                    </div>
+                )}
+
                 {voteError && (
                     <div role="alert" className="mb-6 bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-2xl flex items-center justify-between gap-3">
                         <div className="flex items-center gap-2 text-sm font-semibold">
                             <AlertCircle className="w-4 h-4 shrink-0" />
                             <span>{voteError}</span>
                         </div>
-                        <button type="button" onClick={() => setVoteError(null)} aria-label="Dismiss error" className="text-red-500 hover:text-red-700">
+                        <button type="button" onClick={() => setVoteError(null)} aria-label="Dismiss vote error" className="text-red-500 hover:text-red-700">
                             <X className="w-4 h-4" />
                         </button>
                     </div>
@@ -571,27 +734,44 @@ export default function DiscussionThread({ params }) {
                         {editingThread ? (
                             <form onSubmit={handleSaveThreadEdit} className="space-y-4 mb-8">
                                 {editThreadError && (
-                                    <div className="bg-red-50 text-red-700 text-sm p-3 rounded-xl border border-red-100">
+                                    <div role="alert" className="bg-red-50 text-red-700 text-sm p-3 rounded-xl border border-red-100">
                                         {editThreadError}
                                     </div>
                                 )}
-                                <input
-                                    type="text"
-                                    required
-                                    value={editThreadForm.title}
-                                    onChange={(e) => setEditThreadForm((p) => ({ ...p, title: e.target.value }))}
-                                    className="w-full px-4 py-3 border border-gray-200 rounded-xl text-xl font-bold"
-                                />
-                                <textarea
-                                    required
-                                    rows={6}
-                                    value={editThreadForm.content}
-                                    onChange={(e) => setEditThreadForm((p) => ({ ...p, content: e.target.value }))}
-                                    className="w-full px-4 py-3 border border-gray-200 rounded-xl text-base"
-                                />
+                                <div>
+                                    <div className="flex justify-between text-xs text-gray-500 mb-1">
+                                        <span>Title</span>
+                                        <span>{editThreadForm.title.length} / {DISCUSSION_LIMITS.MAX_TITLE_LENGTH}</span>
+                                    </div>
+                                    <input
+                                        type="text"
+                                        required
+                                        minLength={DISCUSSION_LIMITS.MIN_TITLE_LENGTH}
+                                        maxLength={DISCUSSION_LIMITS.MAX_TITLE_LENGTH}
+                                        value={editThreadForm.title}
+                                        onChange={(e) => setEditThreadForm((p) => ({ ...p, title: e.target.value }))}
+                                        className="w-full px-4 py-3 border border-gray-200 rounded-xl text-xl font-bold"
+                                    />
+                                </div>
+                                <div>
+                                    <div className="flex justify-between text-xs text-gray-500 mb-1">
+                                        <span>Content</span>
+                                        <span>{editThreadForm.content.length} / {DISCUSSION_LIMITS.MAX_CONTENT_LENGTH}</span>
+                                    </div>
+                                    <textarea
+                                        required
+                                        rows={6}
+                                        minLength={DISCUSSION_LIMITS.MIN_CONTENT_LENGTH}
+                                        maxLength={DISCUSSION_LIMITS.MAX_CONTENT_LENGTH}
+                                        value={editThreadForm.content}
+                                        onChange={(e) => setEditThreadForm((p) => ({ ...p, content: e.target.value }))}
+                                        className="w-full px-4 py-3 border border-gray-200 rounded-xl text-base"
+                                    />
+                                </div>
                                 <div className="flex justify-end gap-2">
                                     <button
                                         type="button"
+                                        disabled={editThreadSaving}
                                         onClick={() => setEditingThread(false)}
                                         className="px-4 py-2 text-sm font-semibold text-gray-600 rounded-full hover:bg-gray-100"
                                     >
@@ -599,7 +779,7 @@ export default function DiscussionThread({ params }) {
                                     </button>
                                     <button
                                         type="submit"
-                                        disabled={editThreadSaving}
+                                        disabled={editThreadSaving || editTitleInvalid || editContentInvalid}
                                         className="px-6 py-2 text-sm font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-full disabled:opacity-50"
                                     >
                                         {editThreadSaving ? "Saving..." : "Save Changes"}
@@ -622,10 +802,13 @@ export default function DiscussionThread({ params }) {
                                                 {thread.authorName || "Anonymous"}
                                                 {thread.permissions?.canModerate && thread.moderationTargetId && (
                                                     <button
-                                                        onClick={() => {
-                                                            setSuspendTarget({ id: thread.moderationTargetId, name: thread.authorName });
-                                                            setShowSuspendModal(true);
-                                                        }}
+                                                        type="button"
+                                                        onClick={(e) =>
+                                                            openSuspendModal(
+                                                                { id: thread.moderationTargetId, name: thread.authorName },
+                                                                e.currentTarget
+                                                            )
+                                                        }
                                                         className="text-[10px] bg-red-100 hover:bg-red-200 text-red-700 px-2 py-0.5 rounded-full uppercase tracking-wider font-bold transition-colors flex items-center gap-1"
                                                         title="Restrict User"
                                                     >
@@ -659,7 +842,7 @@ export default function DiscussionThread({ params }) {
                                         {thread.permissions?.canDelete && (
                                             <button
                                                 type="button"
-                                                onClick={handleDeleteThread}
+                                                onClick={(e) => openDeleteConfirm({ type: "thread" }, e.currentTarget)}
                                                 disabled={actionLoading}
                                                 className="p-2 text-gray-400 hover:bg-red-50 hover:text-red-600 rounded-full transition-colors"
                                                 title="Delete Thread"
@@ -671,7 +854,7 @@ export default function DiscussionThread({ params }) {
                                         {thread.permissions?.canReport && (
                                             <button
                                                 type="button"
-                                                onClick={() => openReportModal(null, "this discussion")}
+                                                onClick={(e) => openReportModal(null, "this discussion", e.currentTarget)}
                                                 className="p-2 text-gray-400 hover:bg-amber-50 hover:text-amber-600 rounded-full transition-colors"
                                                 title="Report Discussion"
                                                 aria-label="Report Discussion"
@@ -752,10 +935,13 @@ export default function DiscussionThread({ params }) {
                                                     {reply.authorName || "Anonymous"}
                                                     {reply.permissions?.canModerate && reply.moderationTargetId && (
                                                         <button
-                                                            onClick={() => {
-                                                                setSuspendTarget({ id: reply.moderationTargetId, name: reply.authorName });
-                                                                setShowSuspendModal(true);
-                                                            }}
+                                                            type="button"
+                                                            onClick={(e) =>
+                                                                openSuspendModal(
+                                                                    { id: reply.moderationTargetId, name: reply.authorName },
+                                                                    e.currentTarget
+                                                                )
+                                                            }
                                                             className="text-[9px] bg-red-100 hover:bg-red-200 text-red-700 px-1.5 py-0.5 rounded-sm uppercase tracking-wider font-bold transition-colors flex items-center gap-1"
                                                             title="Restrict User"
                                                         >
@@ -798,7 +984,9 @@ export default function DiscussionThread({ params }) {
                                         {reply.permissions?.canDelete && (
                                             <button
                                                 type="button"
-                                                onClick={() => handleDeleteReply(reply._id)}
+                                                onClick={(e) =>
+                                                    openDeleteConfirm({ type: "reply", replyId: reply._id }, e.currentTarget)
+                                                }
                                                 className="p-1.5 text-gray-400 hover:bg-red-50 hover:text-red-600 rounded-md transition-colors"
                                                 title="Delete Reply"
                                                 aria-label="Delete Reply"
@@ -809,7 +997,7 @@ export default function DiscussionThread({ params }) {
                                         {reply.permissions?.canReport && (
                                             <button
                                                 type="button"
-                                                onClick={() => openReportModal(reply._id, "this reply")}
+                                                onClick={(e) => openReportModal(reply._id, "this reply", e.currentTarget)}
                                                 className="p-1.5 text-gray-400 hover:bg-amber-50 hover:text-amber-600 rounded-md transition-colors"
                                                 title="Report Reply"
                                                 aria-label="Report Reply"
@@ -822,8 +1010,19 @@ export default function DiscussionThread({ params }) {
 
                                 {editingReplyId === reply._id ? (
                                     <div className="pl-0 md:pl-12 mb-5 space-y-3">
+                                        {editReplyError && (
+                                            <div role="alert" className="bg-red-50 text-red-700 text-xs p-2.5 rounded-lg border border-red-200 font-medium">
+                                                {editReplyError}
+                                            </div>
+                                        )}
+                                        <div className="flex justify-between text-xs text-gray-400">
+                                            <span>Edit Reply</span>
+                                            <span>{editReplyContent.length} / {DISCUSSION_LIMITS.MAX_REPLY_LENGTH}</span>
+                                        </div>
                                         <textarea
                                             rows={3}
+                                            minLength={DISCUSSION_LIMITS.MIN_REPLY_LENGTH}
+                                            maxLength={DISCUSSION_LIMITS.MAX_REPLY_LENGTH}
                                             value={editReplyContent}
                                             onChange={(e) => setEditReplyContent(e.target.value)}
                                             className="w-full p-3 border border-gray-200 rounded-xl text-sm"
@@ -831,14 +1030,18 @@ export default function DiscussionThread({ params }) {
                                         <div className="flex justify-end gap-2">
                                             <button
                                                 type="button"
-                                                onClick={() => setEditingReplyId(null)}
+                                                disabled={editReplySaving}
+                                                onClick={() => {
+                                                    setEditingReplyId(null);
+                                                    setEditReplyError(null);
+                                                }}
                                                 className="px-3 py-1.5 text-xs font-semibold text-gray-600 rounded-full hover:bg-gray-100"
                                             >
                                                 Cancel
                                             </button>
                                             <button
                                                 type="button"
-                                                disabled={editReplySaving || !editReplyContent.trim()}
+                                                disabled={editReplySaving || editReplyInvalid}
                                                 onClick={() => handleSaveReplyEdit(reply._id)}
                                                 className="px-4 py-1.5 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-full disabled:opacity-50"
                                             >
@@ -918,19 +1121,25 @@ export default function DiscussionThread({ params }) {
 
                     {session ? (
                         <form onSubmit={handleReplySubmit}>
-                            <h3 className="text-xl font-extrabold text-gray-900 mb-6 flex items-center gap-3">Leave a Reply</h3>
+                            <div className="flex items-center justify-between mb-6">
+                                <h3 className="text-xl font-extrabold text-gray-900">Leave a Reply</h3>
+                                <span className="text-xs font-semibold text-gray-400">
+                                    {replyContent.length} / {DISCUSSION_LIMITS.MAX_REPLY_LENGTH}
+                                </span>
+                            </div>
 
                             {replyError && (
-                                <div className="bg-red-50 text-red-600 text-sm p-4 rounded-xl mb-6 border border-red-100 font-medium">
+                                <div role="alert" className="bg-red-50 text-red-600 text-sm p-4 rounded-xl mb-6 border border-red-100 font-medium">
                                     {replyError}
                                 </div>
                             )}
 
                             <div className="mb-6 relative group">
-                                <div className="absolute -inset-0.5 bg-gradient-to-r from-blue-400 to-indigo-500 rounded-2xl blur opacity-0 group-focus-within:opacity-30 transition duration-500"></div>
                                 <textarea
                                     required
                                     rows={4}
+                                    minLength={DISCUSSION_LIMITS.MIN_REPLY_LENGTH}
+                                    maxLength={DISCUSSION_LIMITS.MAX_REPLY_LENGTH}
                                     value={replyContent}
                                     onChange={(e) => setReplyContent(e.target.value)}
                                     placeholder="What are your thoughts on this?"
@@ -941,7 +1150,7 @@ export default function DiscussionThread({ params }) {
                             <div className="flex justify-end">
                                 <button
                                     type="submit"
-                                    disabled={replyLoading || !replyContent.trim()}
+                                    disabled={replyLoading || replyInputInvalid}
                                     className="flex items-center gap-2 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 disabled:from-blue-300 disabled:to-indigo-300 text-white px-8 py-3.5 rounded-full font-bold transition-all shadow-md hover:shadow-lg disabled:shadow-none"
                                 >
                                     {replyLoading ? <Loader2 className="animate-spin w-5 h-5" /> : <Send className="w-5 h-5" />}
@@ -967,6 +1176,46 @@ export default function DiscussionThread({ params }) {
                 </div>
             </div>
 
+            {/* Delete Confirmation Modal (replaces window.confirm) */}
+            {deleteTarget && (
+                <div
+                    role="dialog"
+                    aria-modal="true"
+                    aria-labelledby="delete-confirm-title"
+                    className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-gray-900/60 backdrop-blur-sm"
+                >
+                    <div className="bg-white rounded-3xl shadow-xl w-full max-w-md p-6 space-y-4">
+                        <h3 id="delete-confirm-title" className="text-lg font-bold text-gray-900">
+                            {deleteTarget.type === "thread" ? "Delete Discussion Thread?" : "Delete Reply?"}
+                        </h3>
+                        <p className="text-sm text-gray-600">
+                            {deleteTarget.type === "thread"
+                                ? "Are you sure you want to delete this discussion thread and all its replies?"
+                                : "Are you sure you want to permanently delete this reply?"}
+                        </p>
+                        <div className="flex justify-end gap-2 pt-2">
+                            <button
+                                type="button"
+                                ref={deleteCancelRef}
+                                disabled={actionLoading}
+                                onClick={closeAllModals}
+                                className="px-4 py-2 text-sm font-semibold text-gray-600 hover:bg-gray-100 rounded-full"
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                type="button"
+                                disabled={actionLoading}
+                                onClick={handleConfirmDelete}
+                                className="px-5 py-2 text-sm font-bold text-white bg-red-600 hover:bg-red-700 rounded-full disabled:opacity-50"
+                            >
+                                {actionLoading ? "Deleting..." : "Confirm Delete"}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
             {/* Report Content Modal */}
             {reportTarget && (
                 <div
@@ -982,7 +1231,7 @@ export default function DiscussionThread({ params }) {
                             </h3>
                             <button
                                 type="button"
-                                onClick={() => setReportTarget(null)}
+                                onClick={closeAllModals}
                                 aria-label="Close report dialog"
                                 className="text-gray-500 hover:text-gray-700 p-1 rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
                             >
@@ -1026,7 +1275,7 @@ export default function DiscussionThread({ params }) {
                                 <textarea
                                     id="report-details-textarea"
                                     rows={3}
-                                    maxLength={300}
+                                    maxLength={DISCUSSION_LIMITS.MAX_REPORT_DETAILS_LENGTH}
                                     value={reportDetails}
                                     onChange={(e) => setReportDetails(e.target.value)}
                                     placeholder="Provide brief context for moderators..."
@@ -1036,7 +1285,7 @@ export default function DiscussionThread({ params }) {
                             <div className="flex justify-end gap-2 pt-2">
                                 <button
                                     type="button"
-                                    onClick={() => setReportTarget(null)}
+                                    onClick={closeAllModals}
                                     className="px-4 py-2 text-sm font-semibold text-gray-600 hover:bg-gray-100 rounded-full"
                                 >
                                     Cancel
@@ -1072,7 +1321,7 @@ export default function DiscussionThread({ params }) {
                                 type="button"
                                 ref={suspendCloseRef}
                                 aria-label="Close restrict user dialog"
-                                onClick={() => setShowSuspendModal(false)}
+                                onClick={closeAllModals}
                                 className="text-gray-500 hover:text-gray-700 bg-white hover:bg-gray-100 p-1 rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
                             >
                                 <X className="w-5 h-5" aria-hidden="true" />
@@ -1085,6 +1334,7 @@ export default function DiscussionThread({ params }) {
 
                             <div className="space-y-3">
                                 <button
+                                    type="button"
                                     onClick={() => handleSuspendUser("1week")}
                                     disabled={actionLoading}
                                     className="w-full text-left p-4 rounded-xl border border-orange-200 bg-orange-50 hover:bg-orange-100 transition-colors flex items-center gap-3 disabled:opacity-50"
@@ -1099,6 +1349,7 @@ export default function DiscussionThread({ params }) {
                                 </button>
 
                                 <button
+                                    type="button"
                                     onClick={() => handleSuspendUser("permanent")}
                                     disabled={actionLoading}
                                     className="w-full text-left p-4 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 transition-colors flex items-center gap-3 disabled:opacity-50"
@@ -1113,6 +1364,7 @@ export default function DiscussionThread({ params }) {
                                 </button>
 
                                 <button
+                                    type="button"
                                     onClick={() => handleSuspendUser("lift")}
                                     disabled={actionLoading}
                                     className="w-full text-center py-3 mt-4 text-sm font-bold text-gray-500 hover:text-gray-900 border border-gray-200 rounded-xl hover:bg-gray-50 transition-colors disabled:opacity-50"

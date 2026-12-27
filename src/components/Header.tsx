@@ -11,7 +11,7 @@ import { LogOut, LayoutDashboard, Shield, ChevronDown, Mail, BookOpen, MessageSq
 
 const Header = () => {
   const pathname = usePathname();
-  const { data: session } = useSession();
+  const { data: session, status } = useSession();
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -85,7 +85,12 @@ const Header = () => {
         <div className="flex items-center gap-4 xl:gap-6">
           {/* USER ACTIONS (Desktop) */}
           <div className="hidden sm:flex items-center gap-4">
-            {session ? (
+            {status === "loading" ? (
+            <div className="flex items-center gap-3 min-w-[148px] justify-end" aria-hidden="true">
+              <div className="h-9 w-16 rounded-md bg-gray-100 animate-pulse" />
+              <div className="h-9 w-20 rounded-md bg-gray-100 animate-pulse" />
+            </div>
+          ) : session ? (
               <>
                 <Link
                   href="/inbox"

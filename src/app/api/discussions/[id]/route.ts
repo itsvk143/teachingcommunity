@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { isValidObjectId } from 'mongoose';
+import { isValidObjectId, Types } from 'mongoose';
 import dbConnect from '@/lib/dbConnect';
 import Discussion from '@/model/Discussion';
 import { checkUserSuspension, getSessionUser } from '@/lib/security';
@@ -10,6 +10,7 @@ import {
   enforceDiscussionRateLimit,
   parseBoundedPagination,
   parseJsonBodyWithLimit,
+  rateLimitExceededResponse,
   serializeDiscussionDetail,
   validateDiscussionEditPayload,
 } from '@/lib/discussionPrivacy';
@@ -36,10 +37,8 @@ export async function GET(
     }
 
     if (!enforceDiscussionRateLimit('detail', req, sessionUser.id)) {
-      return NextResponse.json(
-        { error: 'Too many requests. Please try again shortly.' },
-        { status: 429 }
-      );
+      const rl = rateLimitExceededResponse('detail');
+      return NextResponse.json(rl.body, { status: rl.status, headers: rl.headers });
     }
 
     const { id } = await params;
@@ -51,16 +50,46 @@ export async function GET(
     const suspension = await checkUserSuspension(sessionUser.id, sessionUser.email);
     if (suspension.suspended) {
       return NextResponse.json(
-        { error: suspension.message || 'Your account is suspended from accessing discussions.' },
+        {
+          error: suspension.message || 'Your account is suspended from accessing discussions.',
+          code: 'SUSPENDED',
+        },
         { status: 403 }
       );
     }
 
-    const discussion = (await Discussion.findById(id)
-      .select('-reports -replies.reports')
-      .lean()) as {
-      category?: string;
-    } | null;
+    const { searchParams } = new URL(req.url);
+    const replyPagination = parseBoundedPagination(
+      searchParams.get('replyPage'),
+      searchParams.get('replyLimit'),
+      DISCUSSION_LIMITS.DEFAULT_REPLIES_PAGE_SIZE,
+      DISCUSSION_LIMITS.MAX_REPLIES_PAGE_SIZE
+    );
+
+    const [discussion] = (await Discussion.aggregate([
+      { $match: { _id: new Types.ObjectId(id) } },
+      {
+        $project: {
+          title: 1,
+          content: 1,
+          category: 1,
+          authorId: 1,
+          authorName: 1,
+          authorRole: 1,
+          upvotes: 1,
+          downvotes: 1,
+          isEdited: 1,
+          editedAt: 1,
+          createdAt: 1,
+          updatedAt: 1,
+          replyCount: { $size: { $ifNull: ['$replies', []] } },
+          replies: {
+            $slice: [{ $ifNull: ['$replies', []] }, replyPagination.skip, replyPagination.limit],
+          },
+        },
+      },
+      { $project: { 'replies.reports': 0 } },
+    ])) as Array<{ category?: string }>;
 
     if (!discussion) {
       return NextResponse.json(
@@ -72,14 +101,6 @@ export async function GET(
     if (userRole !== 'admin' && !canRoleAccessDiscussionCategory(userRole, discussion.category)) {
       return NextResponse.json({ error: 'Forbidden.' }, { status: 403 });
     }
-
-    const { searchParams } = new URL(req.url);
-    const replyPagination = parseBoundedPagination(
-      searchParams.get('replyPage'),
-      searchParams.get('replyLimit'),
-      DISCUSSION_LIMITS.DEFAULT_REPLIES_PAGE_SIZE,
-      DISCUSSION_LIMITS.MAX_REPLIES_PAGE_SIZE
-    );
 
     const viewer = buildDiscussionViewer(sessionUser, false);
     return NextResponse.json(serializeDiscussionDetail(discussion, viewer, replyPagination));
@@ -160,6 +181,14 @@ export async function PATCH(
       );
     }
 
+    const { searchParams } = new URL(req.url);
+    const replyPagination = parseBoundedPagination(
+      searchParams.get('replyPage'),
+      searchParams.get('replyLimit'),
+      DISCUSSION_LIMITS.DEFAULT_REPLIES_PAGE_SIZE,
+      DISCUSSION_LIMITS.MAX_REPLIES_PAGE_SIZE
+    );
+
     const now = new Date();
     const updateFields: Record<string, unknown> = {
       isEdited: true,
@@ -171,15 +200,34 @@ export async function PATCH(
     const updated = await Discussion.findOneAndUpdate(
       { _id: id, authorId: String(sessionUser.id) },
       { $set: updateFields },
-      { new: true, runValidators: true, projection: { reports: 0, 'replies.reports': 0 } }
+      {
+        new: true,
+        runValidators: true,
+        projection: {
+          reports: 0,
+          'replies.reports': 0,
+          replies: { $slice: [replyPagination.skip, replyPagination.limit] },
+        },
+      }
     ).lean();
 
     if (!updated) {
       return NextResponse.json({ error: 'Discussion not found.' }, { status: 404 });
     }
 
+    const countAgg = (await Discussion.aggregate([
+      { $match: { _id: new Types.ObjectId(id) } },
+      { $project: { replyCount: { $size: { $ifNull: ['$replies', []] } } } },
+    ])) as Array<{ replyCount?: number }>;
+
+    const totalCount = countAgg[0]?.replyCount;
+    const payloadDoc =
+      typeof totalCount === 'number'
+        ? { ...(updated as Record<string, unknown>), replyCount: totalCount }
+        : updated;
+
     const viewer = buildDiscussionViewer(sessionUser, false);
-    return NextResponse.json(serializeDiscussionDetail(updated, viewer));
+    return NextResponse.json(serializeDiscussionDetail(payloadDoc, viewer, replyPagination));
   } catch (err) {
     console.error('Edit Discussion Error:', (err as Error).message);
     return NextResponse.json(
