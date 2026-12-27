@@ -12,20 +12,28 @@ export async function middleware(req: NextRequest) {
 
   const secret = process.env.NEXTAUTH_SECRET || process.env.JWT_SECRET;
   const token = await getToken({ req, secret });
+  const isShortSessionExpired =
+    token?.rememberMe === false &&
+    Boolean(token?.shortSessionExpiresAt) &&
+    Date.now() > Number(token.shortSessionExpiresAt);
+  const activeToken =
+    token && !token.suspended && !token.expired && !isShortSessionExpired
+      ? token
+      : null;
 
   // Protect /admin/* routes (Admin only)
   if (pathname.startsWith("/admin")) {
-    if (!token) {
+    if (!activeToken) {
       return NextResponse.redirect(new URL("/admin/login", req.url));
     }
-    if (token.role !== "admin") {
+    if (activeToken.role !== "admin") {
       return NextResponse.redirect(new URL("/unauthorized", req.url));
     }
   }
 
   // Protect /dashboard/* and /inbox/* (Authenticated users only)
   if (pathname.startsWith("/dashboard") || pathname.startsWith("/inbox")) {
-    if (!token) {
+    if (!activeToken) {
       const loginUrl = new URL("/login", req.url);
       loginUrl.searchParams.set("callbackUrl", pathname);
       return NextResponse.redirect(loginUrl);
@@ -39,7 +47,7 @@ export async function middleware(req: NextRequest) {
     pathname.startsWith("/teachersadmin") ||
     pathname.startsWith("/nonteachersadmin")
   ) {
-    if (!token) {
+    if (!activeToken) {
       const loginUrl = new URL("/login", req.url);
       loginUrl.searchParams.set("callbackUrl", pathname);
       return NextResponse.redirect(loginUrl);
@@ -50,7 +58,7 @@ export async function middleware(req: NextRequest) {
       pathname === "/nonteachersadmin/new" ||
       /^\/(teachersadmin|nonteachersadmin)\/[^/]+\/edit$/.test(pathname);
 
-    if (!isSelfServiceRoute && token.role !== "admin") {
+    if (!isSelfServiceRoute && activeToken.role !== "admin") {
       return NextResponse.redirect(new URL("/unauthorized", req.url));
     }
   }

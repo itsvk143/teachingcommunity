@@ -1,14 +1,22 @@
 'use client';
 
-import { useState } from 'react';
-import { signIn } from 'next-auth/react';
+import { useEffect, useState } from 'react';
+import { signIn, useSession } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
 
 export default function AdminLogin() {
   const router = useRouter();
+  const { data: session, status, update } = useSession();
   const [form, setForm] = useState({ username: '', password: '' }); // Using 'username' but mapping to email for Creds
+  const [rememberMe, setRememberMe] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (status === 'authenticated' && session?.user?.role === 'admin') {
+      router.replace('/admin');
+    }
+  }, [status, session, router]);
 
   const handleChange = (e) => {
     setForm({ ...form, [e.target.name]: e.target.value });
@@ -20,23 +28,22 @@ export default function AdminLogin() {
     setError('');
 
     try {
-      // Assuming Credentials provider expects 'email' and 'password'.
-      // If your auth setup uses 'username', change accordingly.
-      // Based on typical setup, email is the identifier.
-
       const res = await signIn('credentials', {
         email: form.username, // mapping username field to email if that's what user inputs
         password: form.password,
+        rememberMe: rememberMe ? 'true' : 'false',
         redirect: false,
       });
 
-      if (res?.error) {
-        setError('Invalid credentials');
+      if (!res || res.error) {
+        setError(res?.error === 'Account is suspended' ? 'Account is suspended' : 'Invalid credentials');
         setLoading(false);
       } else {
-        router.push('/admin'); // Redirect to dashboard
+        await update();
+        router.replace('/admin'); // Redirect to dashboard
+        router.refresh();
       }
-    } catch (err) {
+    } catch {
       setError('Login failed');
       setLoading(false);
     }
@@ -74,6 +81,19 @@ export default function AdminLogin() {
               className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
               onChange={handleChange}
             />
+          </div>
+
+          <div>
+            <label htmlFor="admin-remember-me" className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer select-none">
+              <input
+                id="admin-remember-me"
+                type="checkbox"
+                checked={rememberMe}
+                onChange={(e) => setRememberMe(e.target.checked)}
+                className="h-4 w-4 rounded border-gray-300 text-slate-900 focus:ring-blue-500"
+              />
+              Keep me signed in for 30 days
+            </label>
           </div>
 
           <button

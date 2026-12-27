@@ -51,7 +51,7 @@ const calculateCompletion = (profile) => {
 };
 
 export default function Dashboard() {
-  const { data: session, status } = useSession(); // Get the user session status
+  const { data: session, status, update } = useSession(); // Get the user session status
   const router = useRouter();
   const [teacherProfile, setTeacherProfile] = useState(null);
   const [nonTeacherProfile, setNonTeacherProfile] = useState(null);
@@ -77,6 +77,8 @@ export default function Dashboard() {
   const userEmail = session?.user?.email || "";
   const userId = session?.user?.id || "";
   const prefetchRef = useRef({ profiles: null, activity: null });
+  const updateSessionRef = useRef(update);
+  updateSessionRef.current = update;
 
   const fetchWithTimeout = useCallback(async (url, parentSignal, timeoutMs = 8000, fetchOptions = {}) => {
     const timeoutController = new AbortController();
@@ -197,12 +199,20 @@ export default function Dashboard() {
 
         if (data?.roleSync?.needsSync && data?.roleSync?.role) {
           fetchWithTimeout('/api/user/sync-role', controller.signal, 8000, { method: 'POST' })
-            .then((syncData) => {
+            .then(async (syncData) => {
               if (!active || controller.signal.aborted) return;
               if (syncData?.synced && syncData?.role) {
-                setRoleSyncNotice(
-                  `Your account has been upgraded to ${syncData.role}. Please sign out and sign back in to access restricted features like Vacancies.`
-                );
+                try {
+                  await updateSessionRef.current();
+                  if (!active || controller.signal.aborted) return;
+                  setRoleSyncNotice(
+                    `Your account role has been updated to ${syncData.role} and your active session has been refreshed.`
+                  );
+                } catch {
+                  setRoleSyncNotice(
+                    `Your account has been upgraded to ${syncData.role}. Please refresh or sign out and back in if restricted features do not unlock.`
+                  );
+                }
               }
             })
             .catch(() => {});

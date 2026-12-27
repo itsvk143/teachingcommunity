@@ -4,6 +4,10 @@ import User from "../model/User";
 import dbConnect from "./dbConnect";
 import bcrypt from "bcryptjs";
 
+export const PERSISTENT_SESSION_MAX_AGE = 30 * 24 * 60 * 60; // 30 days
+export const SHORT_SESSION_MAX_AGE = 12 * 60 * 60; // 12 hours for shared-device login
+export const SESSION_UPDATE_AGE = 24 * 60 * 60; // Sliding refresh window (24 hours)
+
 function escapeEmailRegex(input) {
   return input.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -28,6 +32,7 @@ export const authOptions = {
       credentials: {
         email: { label: "Email", type: "text" },
         password: { label: "Password", type: "password" },
+        rememberMe: { label: "Keep me signed in", type: "text" },
       },
 
       async authorize(credentials) {
@@ -72,6 +77,7 @@ export const authOptions = {
           name: user.name,
           email: user.email.toLowerCase(),
           role: user.role,
+          rememberMe: credentials?.rememberMe !== "false",
         };
       },
     }),
@@ -79,6 +85,17 @@ export const authOptions = {
 
   session: {
     strategy: "jwt",
+    maxAge: PERSISTENT_SESSION_MAX_AGE,
+    updateAge: SESSION_UPDATE_AGE,
+  },
+
+  jwt: {
+    maxAge: PERSISTENT_SESSION_MAX_AGE,
+  },
+
+  pages: {
+    signIn: "/login",
+    error: "/login",
   },
 
   debug: process.env.NODE_ENV === "development",
@@ -126,6 +143,22 @@ export const authOptions = {
       if (user) {
         token.role = user.role;
         token.id = user.id || user._id;
+        const rememberMe = user.rememberMe !== false;
+        token.rememberMe = rememberMe;
+        token.expired = false;
+        if (!rememberMe) {
+          token.shortSessionExpiresAt = Date.now() + SHORT_SESSION_MAX_AGE * 1000;
+        } else {
+          delete token.shortSessionExpiresAt;
+        }
+      }
+
+      if (
+        token.rememberMe === false &&
+        token.shortSessionExpiresAt &&
+        Date.now() > Number(token.shortSessionExpiresAt)
+      ) {
+        token.expired = true;
       }
 
       if (token.email) {
@@ -162,12 +195,13 @@ export const authOptions = {
 
     /* ================= SESSION ================= */
     async session({ session, token }) {
-      if (token?.suspended) {
+      if (token?.suspended || token?.expired) {
         return null;
       }
       if (session.user) {
         session.user.id = token.id;
         session.user.role = token.role;
+        session.rememberMe = token.rememberMe !== false;
       }
       return session;
     },

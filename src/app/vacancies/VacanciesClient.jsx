@@ -105,7 +105,7 @@ export default function VacanciesClient({ initialVacancies }) {
   const [showForm, setShowForm] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [viewCategory, setViewCategory] = useState('Teaching'); // 'Teaching' | 'Non-Teaching'
-  const { data: session, status } = useSession();
+  const { data: session, status, update } = useSession();
 
   const allowedToPost = session?.user && ['school', 'coaching', 'consultant', 'admin', 'hr'].includes(session.user.role);
   const isRegisteredUser = session?.user && ['teacher', 'non-teacher', 'school', 'coaching', 'consultant', 'admin', 'hr'].includes(session.user.role);
@@ -183,7 +183,12 @@ export default function VacanciesClient({ initialVacancies }) {
           const syncRes = await fetch('/api/user/sync-role', { method: 'POST' });
           const syncData = await syncRes.json();
           if (syncData.synced) {
-            setNeedsRelogin(true);
+            const refreshed = await update().catch(() => null);
+            if (refreshed?.user?.role && refreshed.user.role !== 'user') {
+              router.refresh();
+            } else {
+              setNeedsRelogin(true);
+            }
           }
         } catch (error) {
           console.error("Role sync failed", error);

@@ -10,7 +10,11 @@ export default function AuthProvider({
   children: React.ReactNode;
 }) {
   return (
-    <SessionProvider>
+    <SessionProvider
+      refetchInterval={15 * 60}
+      refetchOnWindowFocus={true}
+      refetchWhenOffline={false}
+    >
       <MotionConfig reducedMotion="user">
         {children}
         <Toaster
