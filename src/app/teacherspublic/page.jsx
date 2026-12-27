@@ -10,7 +10,15 @@ export const metadata = {
     description: 'Manage and view all registered educators.',
 };
 
-export default async function TeachersListRoot() {
+export default async function TeachersListRoot(props) {
+    const resolvedSearchParams = props?.searchParams ? await props.searchParams : {};
+    const initialPageParam =
+        typeof resolvedSearchParams?.page === 'string'
+            ? resolvedSearchParams.page
+            : Array.isArray(resolvedSearchParams?.page)
+                ? resolvedSearchParams.page[0] || ''
+                : '';
+
     let initialTeachers = [];
     try {
         await dbConnect();
@@ -29,5 +37,5 @@ export default async function TeachersListRoot() {
         console.error("Failed to fetch teachers on server:", error);
     }
 
-    return <TeachersPublicClient initialTeachers={initialTeachers} />;
+    return <TeachersPublicClient initialTeachers={initialTeachers} initialPageParam={initialPageParam} />;
 }

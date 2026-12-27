@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useDeferredValue } from 'react';
+import { useEffect, useState, useDeferredValue, useCallback } from 'react';
 import Link from 'next/link';
 import { useSession } from 'next-auth/react';
 import {
@@ -16,21 +16,79 @@ import {
 import { TEACHING_CATEGORIES } from '@/utils/teachingCategories';
 import { STATE_OPTIONS, CITIES_BY_STATE } from '@/utils/indianCities';
 import { normalizeImageUrl } from '@/lib/imageUtils';
+import { parsePageInput, resolveInitialPage } from '@/lib/teacherPagination';
 
 const ALL_EXAMS = Array.from(new Set(Object.values(TEACHING_CATEGORIES).flatMap(c => c.exams))).sort();
 const ALL_SUBJECTS = Array.from(new Set(Object.values(TEACHING_CATEGORIES).flatMap(c => c.subjects))).sort();
 
 const getDirectImageUrl = normalizeImageUrl;
 
-export default function TeachersPublicClient({ initialTeachers }) {
+export default function TeachersPublicClient({ initialTeachers, initialPageParam = '' }) {
   const { data: session } = useSession();
   const [teachers, setTeachers] = useState(initialTeachers || []);
   const [filteredTeachers, setFilteredTeachers] = useState(initialTeachers || []);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState(null);
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
-  const [currentPage, setCurrentPage] = useState(1);
   const ITEMS_PER_PAGE = 20;
+  const initialPage = resolveInitialPage(initialPageParam, initialTeachers?.length || 0, ITEMS_PER_PAGE);
+  const [currentPage, setCurrentPage] = useState(initialPage);
+  const [pageInput, setPageInput] = useState(String(initialPage));
+  const [pageError, setPageError] = useState('');
+
+  const syncUrlPage = useCallback((nextPage, replace = false) => {
+    if (typeof window === 'undefined') return;
+    const url = new URL(window.location.href);
+    if (nextPage <= 1) {
+      url.searchParams.delete('page');
+    } else {
+      url.searchParams.set('page', String(nextPage));
+    }
+    const nextHref = `${url.pathname}${url.search}${url.hash}`;
+    const currentHref = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (nextHref === currentHref) return;
+    if (replace) {
+      window.history.replaceState(null, '', nextHref);
+    } else {
+      window.history.pushState(null, '', nextHref);
+    }
+  }, []);
+
+  const navigateToPage = useCallback((targetPage, totalPagesCount, { replace = false } = {}) => {
+    const safeTotal = Math.max(1, totalPagesCount);
+    const clampedPage = Math.min(Math.max(1, targetPage), safeTotal);
+    setCurrentPage(clampedPage);
+    setPageInput(String(clampedPage));
+    setPageError('');
+    syncUrlPage(clampedPage, replace);
+  }, [syncUrlPage]);
+
+  const resetToFirstPage = useCallback(() => {
+    setCurrentPage(1);
+    setPageInput('1');
+    setPageError('');
+    syncUrlPage(1, true);
+  }, [syncUrlPage]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onPopState = () => {
+      const param = new URLSearchParams(window.location.search).get('page') || '';
+      const resolved = resolveInitialPage(param, filteredTeachers.length, ITEMS_PER_PAGE);
+      setCurrentPage(resolved);
+      setPageInput(String(resolved));
+      setPageError('');
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [filteredTeachers.length]);
+
+  useEffect(() => {
+    const safeTotal = Math.max(1, Math.ceil(filteredTeachers.length / ITEMS_PER_PAGE));
+    if (currentPage > safeTotal) {
+      navigateToPage(safeTotal, safeTotal, { replace: true });
+    }
+  }, [filteredTeachers.length, currentPage, navigateToPage]);
 
   /* ================= FILTER STATES ================= */
   const [filters, setFilters] = useState({
@@ -89,7 +147,7 @@ export default function TeachersPublicClient({ initialTeachers }) {
   const handleChange = (e) => {
     const { name, value } = e.target;
     setFilters((prev) => ({ ...prev, [name]: value }));
-    setCurrentPage(1);
+    resetToFirstPage();
   };
 
   /* ================= UI ================= */
@@ -227,7 +285,7 @@ export default function TeachersPublicClient({ initialTeachers }) {
                   value={filters.state}
                   onChange={(e) => {
                     setFilters(prev => ({ ...prev, state: e.target.value, city: '' }));
-                    setCurrentPage(1);
+                    resetToFirstPage();
                   }}
                   className="pl-9 w-full p-2.5 bg-gray-50 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none transition text-sm text-gray-700"
                 >
@@ -359,27 +417,100 @@ export default function TeachersPublicClient({ initialTeachers }) {
 
                   {/* Pagination Control */}
                   {totalPages > 1 && (
-                    <div className="px-6 py-4 flex items-center justify-between border border-gray-200 bg-white rounded-xl shadow-sm">
-                      <div className="text-sm text-gray-500">
-                        Showing <span className="font-medium">{(currentPage - 1) * ITEMS_PER_PAGE + 1}</span> to <span className="font-medium">{Math.min(currentPage * ITEMS_PER_PAGE, filteredTeachers.length)}</span> of <span className="font-medium">{filteredTeachers.length}</span> results
+                    <nav
+                      aria-label="Teacher Directory Pagination"
+                      className="px-4 sm:px-6 py-4 flex flex-col gap-3 border border-gray-200 bg-white rounded-xl shadow-sm"
+                    >
+                      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+                        <div className="flex flex-wrap items-center justify-between sm:justify-start gap-2 text-sm text-gray-500">
+                          <span data-testid="results-counter">
+                            Showing <span className="font-medium text-gray-900">{(currentPage - 1) * ITEMS_PER_PAGE + 1}</span> to{' '}
+                            <span className="font-medium text-gray-900">{Math.min(currentPage * ITEMS_PER_PAGE, filteredTeachers.length)}</span> of{' '}
+                            <span className="font-medium text-gray-900">{filteredTeachers.length}</span> results
+                          </span>
+                          <span className="text-gray-300 hidden sm:inline" aria-hidden="true">|</span>
+                          <span data-testid="page-indicator" className="font-medium text-gray-700">
+                            Page <span className="font-semibold text-gray-900">{currentPage}</span> of{' '}
+                            <span className="font-semibold text-gray-900">{totalPages}</span>
+                          </span>
+                        </div>
+
+                        <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => navigateToPage(currentPage - 1, totalPages)}
+                              disabled={currentPage === 1}
+                              className="flex-1 sm:flex-none px-4 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                            >
+                              Previous
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => navigateToPage(currentPage + 1, totalPages)}
+                              disabled={currentPage === totalPages}
+                              className="flex-1 sm:flex-none px-4 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                            >
+                              Next
+                            </button>
+                          </div>
+
+                          <form
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              const result = parsePageInput(pageInput, totalPages);
+                              if (!result.valid) {
+                                setPageError(result.error);
+                                return;
+                              }
+                              navigateToPage(result.page, totalPages);
+                            }}
+                            className="flex items-center gap-2"
+                            noValidate
+                          >
+                            <label
+                              htmlFor="teacher-directory-page-input"
+                              className="text-sm text-gray-600 whitespace-nowrap"
+                            >
+                              Go to page
+                            </label>
+                            <input
+                              id="teacher-directory-page-input"
+                              name="pageNumber"
+                              type="text"
+                              inputMode="numeric"
+                              value={pageInput}
+                              onChange={(e) => {
+                                setPageInput(e.target.value);
+                                if (pageError) setPageError('');
+                              }}
+                              aria-label={`Enter page number between 1 and ${totalPages}`}
+                              aria-invalid={Boolean(pageError)}
+                              aria-describedby={pageError ? 'teacher-directory-page-error' : undefined}
+                              placeholder={`1-${totalPages}`}
+                              className={`w-20 px-3 py-2 bg-gray-50 border rounded-lg text-sm text-gray-900 focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none transition ${
+                                pageError ? 'border-red-400 bg-red-50/40' : 'border-gray-300'
+                              }`}
+                            />
+                            <button
+                              type="submit"
+                              className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-semibold hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500/30 transition-colors"
+                            >
+                              Go
+                            </button>
+                          </form>
+                        </div>
                       </div>
-                      <div className="flex gap-2">
-                        <button
-                          onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
-                          disabled={currentPage === 1}
-                          className="px-4 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                      {pageError && (
+                        <p
+                          id="teacher-directory-page-error"
+                          role="alert"
+                          className="text-xs text-red-600 font-medium lg:text-right"
                         >
-                          Previous
-                        </button>
-                        <button
-                          onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
-                          disabled={currentPage === totalPages}
-                          className="px-4 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                        >
-                          Next
-                        </button>
-                      </div>
-                    </div>
+                          {pageError}
+                        </p>
+                      )}
+                    </nav>
                   )}
                 </div>
               ) : (
@@ -393,9 +524,10 @@ export default function TeachersPublicClient({ initialTeachers }) {
                     We couldn't find any teachers matching your current filters. Try adjusting your search criteria.
                   </p>
                   <button
+                    type="button"
                     onClick={() => {
                       setFilters({ search: '', category: '', subject: '', experience: '', state: '', city: '', exam: '' });
-                      setCurrentPage(1);
+                      resetToFirstPage();
                     }}
                     className="mt-4 text-blue-600 font-medium hover:underline"
                   >
