@@ -45,13 +45,15 @@ export async function GET(req: Request) {
     const email = searchParams.get('email');
     const role = searchParams.get('role');
 
-    const query: Record<string, string> = {};
+    const query: Record<string, unknown> = {};
     if (email) {
       const normalizedEmail = email.trim().toLowerCase();
       if (!viewer.isAdmin && (!viewer.emailNormalized || viewer.emailNormalized !== normalizedEmail)) {
         return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
       }
       query.userEmail = normalizedEmail;
+    } else if (!viewer.isAdmin) {
+      query.isApproved = { $ne: false };
     }
     if (role) query.role = role;
 
@@ -110,6 +112,7 @@ export async function POST(req: Request) {
 
     const newPost = await HomeTuition.create({
       ...safeData,
+      isApproved: true,
       userEmail
     });
 

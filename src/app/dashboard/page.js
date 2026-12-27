@@ -886,12 +886,12 @@ export default function Dashboard() {
                   ) : (
                     userVacancies.map((job) => (
                       <div key={job._id} className="group flex flex-col bg-white rounded-xl border border-gray-200 hover:border-indigo-300 hover:shadow-lg transition-all p-5 relative overflow-hidden">
-                        <div className={`absolute top-0 left-0 w-full h-1 ${job.isApproved ? 'bg-green-500' : 'bg-yellow-400'}`}></div>
+                        <div className={`absolute top-0 left-0 w-full h-1 ${job.isApproved !== false ? 'bg-green-500' : 'bg-yellow-400'}`}></div>
 
                         <div className="flex justify-between items-start mb-3">
                           <h4 className="font-bold text-gray-900 text-base leading-tight pr-4 line-clamp-2">{job.jobTitle}</h4>
-                          <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider shrink-0 shadow-sm ${job.isApproved ? 'bg-green-50 text-green-700 border border-green-200' : 'bg-yellow-50 text-yellow-700 border border-yellow-200'}`}>
-                            {job.isApproved ? 'Live' : 'Pending'}
+                          <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider shrink-0 shadow-sm ${job.isApproved !== false ? 'bg-green-50 text-green-700 border border-green-200' : 'bg-yellow-50 text-yellow-700 border border-yellow-200'}`}>
+                            {job.isApproved !== false ? 'Live' : 'Unpublished'}
                           </span>
                         </div>
 

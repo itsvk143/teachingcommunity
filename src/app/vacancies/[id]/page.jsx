@@ -40,7 +40,7 @@ const getVacancyRecord = cache(async (id) => {
 export async function generateMetadata(props) {
   const params = await props.params;
   const vacancy = await getVacancyRecord(params.id);
-  if (!vacancy || !vacancy.isApproved) {
+  if (!vacancy || vacancy.isApproved === false) {
     return {
       title: 'Education Job Opportunity',
       description: 'View teaching and academic career opportunities on TeachingCommunity.',
@@ -95,7 +95,7 @@ export default async function VacancyDetailPage(props) {
 
   const canView =
     vacancy &&
-    (Boolean(vacancy.isApproved) ||
+    (vacancy.isApproved !== false ||
       viewer.isAdmin ||
       (Boolean(viewer.user?.id) && posterId === String(viewer.user?.id)));
 

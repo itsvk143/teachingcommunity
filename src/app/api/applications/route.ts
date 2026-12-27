@@ -62,9 +62,9 @@ export async function POST(req: Request) {
 
         await dbConnect();
 
-        // Check if vacancy exists
+        // Check if vacancy exists and is published
         const vacancy = await Vacancy.findById(vacancyId);
-        if (!vacancy) {
+        if (!vacancy || vacancy.isApproved === false) {
             return NextResponse.json(
                 { message: 'Vacancy not found' },
                 { status: 404 }

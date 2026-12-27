@@ -3,7 +3,7 @@ import { isValidObjectId } from 'mongoose';
 import dbConnect from '@/lib/dbConnect';
 import HomeTuition from '@/model/HomeTuition';
 import { isOwnerOrAdmin, pickAllowedFields, requireAuth } from '@/lib/security';
-import { getViewerAccess, sanitizeHomeTuitionRecord } from '@/lib/privacy';
+import { getViewerAccess, isRecordOwner, sanitizeHomeTuitionRecord } from '@/lib/privacy';
 
 const HOMETUITION_ALLOWED_FIELDS = [
   'name',
@@ -37,9 +37,15 @@ export async function GET(
 
     await dbConnect();
     const viewer = await getViewerAccess();
-    const post = await HomeTuition.findById(id).lean();
+    const post = await HomeTuition.findById(id).lean() as {
+      isApproved?: boolean;
+      userEmail?: string;
+    } | null;
 
-    if (!post) {
+    if (
+      !post ||
+      (post.isApproved === false && !viewer.isAdmin && !isRecordOwner(viewer, post.userEmail))
+    ) {
       return NextResponse.json({ error: 'Post not found' }, { status: 404 });
     }
 
@@ -74,9 +80,13 @@ export async function PUT(
     }
 
     const body = await req.json();
+    const allowedFields =
+      user.role === 'admin'
+        ? [...HOMETUITION_ALLOWED_FIELDS, 'isApproved']
+        : HOMETUITION_ALLOWED_FIELDS;
     const safeUpdate = pickAllowedFields<Record<string, unknown>>(
       body,
-      HOMETUITION_ALLOWED_FIELDS
+      allowedFields
     );
 
     const updatedPost = await HomeTuition.findByIdAndUpdate(

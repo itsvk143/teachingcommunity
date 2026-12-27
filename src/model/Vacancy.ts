@@ -96,10 +96,10 @@ const VacancySchema = new mongoose.Schema(
       trim: true,
     },
 
-    // ⭐ Future-ready (admin approval)
+    // Automatically approved & published on creation; admins may set false to moderate post-publication
     isApproved: {
       type: Boolean,
-      default: false,
+      default: true,
     },
 
     country: {

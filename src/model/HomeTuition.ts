@@ -82,6 +82,11 @@ const HomeTuitionSchema = new mongoose.Schema(
       enum: ['in_app', 'phone', 'both'],
       default: 'in_app',
     },
+    // Automatically approved & published on creation; admins may set false to moderate post-publication
+    isApproved: {
+      type: Boolean,
+      default: true,
+    },
   },
   {
     timestamps: true,

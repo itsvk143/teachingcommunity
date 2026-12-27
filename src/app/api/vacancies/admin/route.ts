@@ -47,7 +47,10 @@ export async function PATCH(req: Request) {
       if (!isValidObjectId(id)) {
         return NextResponse.json({ error: 'Invalid vacancy ID' }, { status: 400 });
       }
-      await Vacancy.findByIdAndUpdate(id, { isApproved: approvalValue });
+      const updated = await Vacancy.findByIdAndUpdate(id, { isApproved: approvalValue }, { new: true });
+      if (!updated) {
+        return NextResponse.json({ error: 'Vacancy not found' }, { status: 404 });
+      }
       return NextResponse.json({ success: true });
     }
 

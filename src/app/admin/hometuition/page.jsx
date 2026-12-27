@@ -40,6 +40,26 @@ export default function AdminHomeTuition() {
     }
   };
 
+  const handleToggleModeration = async (id, currentApproved) => {
+    const nextApproved = currentApproved === false;
+    try {
+      const res = await fetch(`/api/hometuition/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ isApproved: nextApproved }),
+      });
+      if (res.ok) {
+        setPosts((prev) =>
+          prev.map((p) => (p._id === id ? { ...p, isApproved: nextApproved } : p))
+        );
+      } else {
+        alert('Failed to update moderation status');
+      }
+    } catch (error) {
+      console.error('Error updating moderation status:', error);
+    }
+  };
+
   const handleDelete = async (id) => {
     if (!confirm('Are you sure you want to delete this post?')) return;
 
@@ -67,11 +87,14 @@ export default function AdminHomeTuition() {
   return (
     <div className="min-h-screen bg-gray-50 p-6">
       <div className="max-w-7xl mx-auto">
-        <div className="flex justify-between items-center mb-6">
-          <h1 className="text-3xl font-bold text-gray-900 flex items-center">
-            <BookOpen className="w-8 h-8 mr-3 text-indigo-600" />
-            Manage Home Tuitions
-          </h1>
+        <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4 mb-6">
+          <div>
+            <h1 className="text-3xl font-bold text-gray-900 flex items-center">
+              <BookOpen className="w-8 h-8 mr-3 text-indigo-600" />
+              Manage Home Tuitions
+            </h1>
+            <p className="text-sm text-gray-500 mt-1">New tuition listings publish automatically. Admins can unpublish or delete posts anytime.</p>
+          </div>
           <div className="relative">
             <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-5 h-5" />
             <input
@@ -93,13 +116,14 @@ export default function AdminHomeTuition() {
                 <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Subject & Class</th>
                 <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Location</th>
                 <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Posted By</th>
+                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
                 <th className="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
               </tr>
             </thead>
             <tbody className="bg-white divide-y divide-gray-200">
               {filteredPosts.length === 0 ? (
                 <tr>
-                  <td colSpan="6" className="px-6 py-10 text-center text-gray-500">
+                  <td colSpan="7" className="px-6 py-10 text-center text-gray-500">
                     No home tuition posts found.
                   </td>
                 </tr>
@@ -124,6 +148,19 @@ export default function AdminHomeTuition() {
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
                       <div className="font-medium text-gray-900">{post.name}</div>
                       <div className="text-xs text-gray-400">{post.userEmail}</div>
+                    </td>
+                    <td className="px-6 py-4 whitespace-nowrap text-sm">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleModeration(post._id, post.isApproved)}
+                        className={`px-3 py-1 rounded-full text-xs font-bold border ${
+                          post.isApproved !== false
+                            ? 'bg-green-100 text-green-700 border-green-200'
+                            : 'bg-yellow-100 text-yellow-700 border-yellow-200'
+                        }`}
+                      >
+                        {post.isApproved !== false ? 'Published' : 'Unpublished'}
+                      </button>
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
                       <div className="flex items-center justify-end gap-3">

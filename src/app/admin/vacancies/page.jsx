@@ -48,39 +48,40 @@ export default function AdminVacanciesPage() {
   };
 
   /* ================= ACTIONS ================= */
-  const approveSelected = async () => {
+  const moderateSelected = async (publishState) => {
     if (!selectedIds.length) return;
 
     try {
       const res = await fetch('/api/vacancies/admin', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ids: selectedIds, isApproved: true }),
+        body: JSON.stringify({ ids: selectedIds, isApproved: publishState }),
       });
 
       if (res.ok) {
         setVacancies(prev => prev.map(v =>
-          selectedIds.includes(v._id) ? { ...v, isApproved: true } : v
+          selectedIds.includes(v._id) ? { ...v, isApproved: publishState } : v
         ));
         setSelectedIds([]);
-        alert('Selected vacancies approved!');
+        alert(publishState ? 'Selected vacancies published!' : 'Selected vacancies unpublished!');
       }
     } catch (error) {
       console.error(error);
-      alert('Failed to approve selected');
+      alert('Failed to update selected vacancies');
     }
   };
 
-  const approveVacancy = async (id, currentStatus) => {
+  const togglePublishVacancy = async (id, currentStatus) => {
+    const nextStatus = currentStatus === false;
     try {
       const res = await fetch('/api/vacancies/admin', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id, isApproved: !currentStatus }),
+        body: JSON.stringify({ id, isApproved: nextStatus }),
       });
 
       if (res.ok) {
-        setVacancies(prev => prev.map(v => v._id === id ? { ...v, isApproved: !currentStatus } : v));
+        setVacancies(prev => prev.map(v => v._id === id ? { ...v, isApproved: nextStatus } : v));
       }
     } catch (error) {
       console.error(error);
@@ -112,14 +113,27 @@ export default function AdminVacanciesPage() {
   return (
     <div className="max-w-7xl mx-auto px-4 py-10">
       <div className="flex justify-between items-center mb-8">
-        <h1 className="text-3xl font-bold text-gray-800">Manage Vacancies</h1>
+        <div>
+          <h1 className="text-3xl font-bold text-gray-800">Manage Vacancies</h1>
+          <p className="text-sm text-gray-500 mt-1">New vacancies publish automatically. Admins can unpublish or remove listings anytime.</p>
+        </div>
         {selectedIds.length > 0 && (
-          <button
-            onClick={approveSelected}
-            className="bg-green-600 text-white px-6 py-2 rounded-lg font-semibold hover:bg-green-700 transition shadow-md"
-          >
-            Approve Selected ({selectedIds.length})
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => moderateSelected(true)}
+              className="bg-green-600 text-white px-5 py-2 rounded-lg font-semibold hover:bg-green-700 transition shadow-md"
+            >
+              Publish Selected ({selectedIds.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => moderateSelected(false)}
+              className="bg-amber-600 text-white px-5 py-2 rounded-lg font-semibold hover:bg-amber-700 transition shadow-md"
+            >
+              Unpublish Selected ({selectedIds.length})
+            </button>
+          </div>
         )}
       </div>
 
@@ -170,10 +184,11 @@ export default function AdminVacanciesPage() {
                   </td>
                   <td className="px-6 py-4">
                     <button
-                      onClick={() => approveVacancy(job._id, job.isApproved)}
-                      className={`px-3 py-1 rounded-full text-xs font-bold border ${job.isApproved ? 'bg-green-100 text-green-700 border-green-200' : 'bg-yellow-100 text-yellow-700 border-yellow-200'}`}
+                      type="button"
+                      onClick={() => togglePublishVacancy(job._id, job.isApproved)}
+                      className={`px-3 py-1 rounded-full text-xs font-bold border ${job.isApproved !== false ? 'bg-green-100 text-green-700 border-green-200' : 'bg-yellow-100 text-yellow-700 border-yellow-200'}`}
                     >
-                      {job.isApproved ? 'Approved' : 'Pending'}
+                      {job.isApproved !== false ? 'Published' : 'Unpublished'}
                     </button>
                   </td>
                   <td className="px-6 py-4 text-right flex items-center justify-end gap-2">

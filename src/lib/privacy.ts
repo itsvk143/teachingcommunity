@@ -511,6 +511,7 @@ export function sanitizeHomeTuitionRecord(doc: unknown, viewer: ViewerAccess): R
     result.userEmail = raw.userEmail;
     result.contact = raw.contact;
     result.studentGender = raw.studentGender;
+    result.isApproved = raw.isApproved !== false;
     result.canViewContact = true;
     return result;
   }

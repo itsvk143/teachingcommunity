@@ -26,8 +26,8 @@ export default async function VacanciesPageRoot() {
     let initialVacancies = [];
     try {
         await dbConnect();
-        // Fetch only approved vacancies for public viewing (bounded for M0/SSR performance)
-        const vacancies = await Vacancy.find({ isApproved: true })
+        // Fetch published vacancies for public viewing (auto-approved by default, bounded for M0/SSR performance)
+        const vacancies = await Vacancy.find({ isApproved: { $ne: false } })
             .populate({ path: 'postedBy', model: User, select: 'name' })
             .sort({ createdAt: -1 })
             .limit(200)

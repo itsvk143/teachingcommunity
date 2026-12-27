@@ -52,9 +52,10 @@ export async function POST(
       userEmail?: string;
       subject?: string;
       classGrade?: string;
+      isApproved?: boolean;
     } | null;
 
-    if (!post || !post.userEmail) {
+    if (!post || !post.userEmail || post.isApproved === false) {
       return NextResponse.json({ error: 'Tuition requirement not found' }, { status: 404 });
     }
 

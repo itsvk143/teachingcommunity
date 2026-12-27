@@ -48,7 +48,9 @@ export async function GET(req: Request) {
     const { searchParams } = new URL(req.url);
     const postedBy = searchParams.get('postedBy');
 
-    const query: { isApproved?: boolean; postedBy?: string | null } = { isApproved: true };
+    const query: { isApproved?: { $ne: boolean } | boolean; postedBy?: string | null } = {
+      isApproved: { $ne: false },
+    };
     if (postedBy) {
       query.postedBy = postedBy;
       const sessionUser = await getSessionUser();

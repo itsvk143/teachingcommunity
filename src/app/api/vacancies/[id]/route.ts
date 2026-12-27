@@ -73,7 +73,7 @@ export async function GET(
           ? String(vacancy.postedBy)
           : '';
     const canViewUnapproved =
-      Boolean(vacancy.isApproved) ||
+      vacancy.isApproved !== false ||
       viewer.isAdmin ||
       (viewer.isAuthenticated && !viewer.isSuspended && Boolean(viewer.user?.id) && posterId === String(viewer.user?.id));
 
