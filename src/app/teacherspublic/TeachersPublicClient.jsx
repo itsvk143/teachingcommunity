@@ -11,8 +11,14 @@ import {
   Filter,
   Loader2,
   Layers,
-  BookOpen
+  BookOpen,
+  Bookmark,
+  CheckCircle2,
+  FileText,
+  Zap,
+  IndianRupee
 } from 'lucide-react';
+import toast from 'react-hot-toast';
 import { TEACHING_CATEGORIES } from '@/utils/teachingCategories';
 import { STATE_OPTIONS, CITIES_BY_STATE } from '@/utils/indianCities';
 import { normalizeImageUrl } from '@/lib/imageUtils';
@@ -23,6 +29,14 @@ const ALL_SUBJECTS = Array.from(new Set(Object.values(TEACHING_CATEGORIES).flatM
 
 const getDirectImageUrl = normalizeImageUrl;
 
+const BOARD_OPTIONS = ['CBSE', 'ICSE', 'ISC', 'IB', 'IGCSE', 'State Board'];
+const CTC_BAND_OPTIONS = [
+  { value: '0-5', label: '0 - 5 LPA' },
+  { value: '5-10', label: '5 - 10 LPA' },
+  { value: '10-20', label: '10 - 20 LPA' },
+  { value: '20+', label: '20+ LPA' },
+];
+
 const EMPTY_FILTERS = {
   search: '',
   category: '',
@@ -31,6 +45,12 @@ const EMPTY_FILTERS = {
   state: '',
   city: '',
   exam: '',
+  board: '',
+  preferedState: '',
+  immediateOnly: '',
+  verifiedOnly: '',
+  hasResumeOnly: '',
+  ctcBand: '',
 };
 
 export default function TeachersPublicClient({
@@ -38,9 +58,19 @@ export default function TeachersPublicClient({
   initialPageParam = '',
   initialPagination = null,
   initialFilters = null,
+  canUseSalaryFilter = false,
+  canShortlist = false,
 }) {
   const { data: session } = useSession();
   const ITEMS_PER_PAGE = 20;
+  const roleCanShortlist =
+    canShortlist ||
+    Boolean(
+      session?.user?.role &&
+        ['coaching', 'school', 'consultant', 'admin', 'hr'].includes(session.user.role)
+    );
+  const roleCanFilterSalary = canUseSalaryFilter || roleCanShortlist;
+  const [shortlistedIds, setShortlistedIds] = useState(() => new Set());
 
   const initialTotal = initialPagination?.total ?? (initialTeachers?.length || 0);
   const initialPages = Math.max(
@@ -65,7 +95,13 @@ export default function TeachersPublicClient({
         mergedInitialFilters.experience ||
         mergedInitialFilters.state ||
         mergedInitialFilters.city ||
-        mergedInitialFilters.exam
+        mergedInitialFilters.exam ||
+        mergedInitialFilters.board ||
+        mergedInitialFilters.preferedState ||
+        mergedInitialFilters.immediateOnly ||
+        mergedInitialFilters.verifiedOnly ||
+        mergedInitialFilters.hasResumeOnly ||
+        mergedInitialFilters.ctcBand
     )
   );
   const [currentPage, setCurrentPage] = useState(initialPage);
@@ -217,10 +253,63 @@ export default function TeachersPublicClient({
     return () => window.removeEventListener('popstate', onPopState);
   }, [scheduleServerFetch]);
 
+  useEffect(() => {
+    if (!roleCanShortlist) return;
+    let cancelled = false;
+    fetch('/api/saved?itemType=candidate&idsOnly=1')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && Array.isArray(data?.ids)) {
+          setShortlistedIds(new Set(data.ids));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [roleCanShortlist]);
+
+  const handleToggleShortlist = async (teacherId) => {
+    const idStr = String(teacherId);
+    const alreadySaved = shortlistedIds.has(idStr);
+    try {
+      if (alreadySaved) {
+        const res = await fetch(
+          `/api/saved?itemType=candidate&itemId=${encodeURIComponent(idStr)}`,
+          { method: 'DELETE' }
+        );
+        if (!res.ok) throw new Error('Failed to remove shortlist');
+        setShortlistedIds((prev) => {
+          const next = new Set(prev);
+          next.delete(idStr);
+          return next;
+        });
+        toast.success('Removed from shortlist');
+      } else {
+        const res = await fetch('/api/saved', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            itemType: 'candidate',
+            itemId: idStr,
+            candidateKind: 'teacher',
+            folderName: 'Educator Directory',
+          }),
+        });
+        if (!res.ok) throw new Error('Failed to shortlist candidate');
+        setShortlistedIds((prev) => new Set([...prev, idStr]));
+        toast.success('Candidate shortlisted to dashboard');
+      }
+    } catch (err) {
+      toast.error(err.message || 'Could not update shortlist');
+    }
+  };
+
   /* ================= HANDLE FILTER INPUT ================= */
   const handleChange = (e) => {
-    const { name, value } = e.target;
-    const nextFilters = { ...filtersRef.current, [name]: value };
+    const { name, type, value, checked } = e.target;
+    const nextVal = type === 'checkbox' ? (checked ? 'true' : '') : value;
+    const nextFilters = { ...filtersRef.current, [name]: nextVal };
     filtersRef.current = nextFilters;
     setFilters(nextFilters);
     resetToFirstPage(nextFilters);
@@ -393,6 +482,93 @@ export default function TeachersPublicClient({
                   ))}
                 </select>
               </div>
+
+              {/* Board Filter */}
+              <div className="relative">
+                <select
+                  name="board"
+                  aria-label="Filter by School Board"
+                  value={filters.board}
+                  onChange={handleChange}
+                  className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none transition text-sm text-gray-700"
+                >
+                  <option value="">All Boards</option>
+                  {BOARD_OPTIONS.map((b) => (
+                    <option key={b} value={b}>{b}</option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Preferred Relocation State */}
+              <div className="relative">
+                <select
+                  name="preferedState"
+                  aria-label="Filter by Preferred State"
+                  value={filters.preferedState}
+                  onChange={handleChange}
+                  className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none transition text-sm text-gray-700"
+                >
+                  <option value="">Any Preferred State</option>
+                  {STATE_OPTIONS.map((s) => (
+                    <option key={s} value={s}>{s}</option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Salary / CTC Band (Recruiters / HR / Admin only) */}
+              {roleCanFilterSalary && (
+                <div className="relative">
+                  <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                    <IndianRupee className="h-4 w-4 text-gray-400" />
+                  </div>
+                  <select
+                    name="ctcBand"
+                    aria-label="Filter by CTC Band"
+                    value={filters.ctcBand}
+                    onChange={handleChange}
+                    className="pl-9 w-full p-2.5 bg-gray-50 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none transition text-sm text-gray-700"
+                  >
+                    <option value="">Any CTC Band</option>
+                    {CTC_BAND_OPTIONS.map((band) => (
+                      <option key={band.value} value={band.value}>{band.label}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {/* Recruiter Toggle Chips */}
+              <div className="sm:col-span-2 md:col-span-3 lg:col-span-6 flex flex-wrap gap-4 pt-1">
+                <label className="inline-flex items-center gap-2 text-xs font-medium text-gray-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    name="immediateOnly"
+                    checked={filters.immediateOnly === 'true'}
+                    onChange={handleChange}
+                    className="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                  />
+                  Immediate Joiners Only
+                </label>
+                <label className="inline-flex items-center gap-2 text-xs font-medium text-gray-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    name="verifiedOnly"
+                    checked={filters.verifiedOnly === 'true'}
+                    onChange={handleChange}
+                    className="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                  />
+                  Verified Educators Only
+                </label>
+                <label className="inline-flex items-center gap-2 text-xs font-medium text-gray-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    name="hasResumeOnly"
+                    checked={filters.hasResumeOnly === 'true'}
+                    onChange={handleChange}
+                    className="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                  />
+                  Has Resume Only
+                </label>
+              </div>
             </div>
           )}
         </div>
@@ -476,16 +652,51 @@ export default function TeachersPublicClient({
                                 </span>
                               </div>
                             )}
+
+                            {(teacher.isVerified || teacher.isImmediateAvailable || teacher.hasResume) && (
+                              <div className="flex flex-wrap gap-1.5 pt-1">
+                                {teacher.isVerified && (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                    <CheckCircle2 className="w-3 h-3" /> Verified
+                                  </span>
+                                )}
+                                {teacher.isImmediateAvailable && (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                                    <Zap className="w-3 h-3" /> Immediate
+                                  </span>
+                                )}
+                                {teacher.hasResume && (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                    <FileText className="w-3 h-3" /> Resume
+                                  </span>
+                                )}
+                              </div>
+                            )}
                           </div>
 
                           {/* Action Button */}
-                          <div className="pt-4 border-t border-gray-100 mt-auto">
+                          <div className="pt-4 border-t border-gray-100 mt-auto flex items-center gap-2">
                             <Link
                               href={`/teacherspublic/${teacher._id}`}
-                              className="block w-full text-center bg-blue-50 border border-blue-100 text-blue-700 py-2.5 rounded-xl font-bold hover:bg-blue-600 hover:text-white transition-colors duration-300"
+                              className="flex-1 text-center bg-blue-50 border border-blue-100 text-blue-700 py-2.5 rounded-xl font-bold hover:bg-blue-600 hover:text-white transition-colors duration-300"
                             >
                               View Profile
                             </Link>
+                            {roleCanShortlist && (
+                              <button
+                                type="button"
+                                onClick={() => handleToggleShortlist(teacher._id)}
+                                aria-label={shortlistedIds.has(String(teacher._id)) ? 'Remove candidate shortlist' : 'Shortlist candidate'}
+                                title={shortlistedIds.has(String(teacher._id)) ? 'Shortlisted' : 'Shortlist Candidate'}
+                                className={`p-2.5 rounded-xl border transition shrink-0 ${
+                                  shortlistedIds.has(String(teacher._id))
+                                    ? 'bg-amber-50 border-amber-200 text-amber-700'
+                                    : 'bg-white border-gray-200 text-gray-500 hover:text-amber-700 hover:border-amber-200'
+                                }`}
+                              >
+                                <Bookmark className={`w-4 h-4 ${shortlistedIds.has(String(teacher._id)) ? 'fill-amber-500 text-amber-500' : ''}`} />
+                              </button>
+                            )}
                           </div>
                         </div>
                       );
@@ -603,9 +814,23 @@ export default function TeachersPublicClient({
                   <button
                     type="button"
                     onClick={() => {
-                      const cleared = { search: '', category: '', subject: '', experience: '', state: '', city: '', exam: '' };
+                      const cleared = {
+                        search: '',
+                        category: '',
+                        subject: '',
+                        experience: '',
+                        state: '',
+                        city: '',
+                        exam: '',
+                        board: '',
+                        preferedState: '',
+                        immediateOnly: '',
+                        verifiedOnly: '',
+                        hasResumeOnly: '',
+                        ctcBand: '',
+                      };
                       filtersRef.current = cleared;
-                      setFilters({ search: '', category: '', subject: '', experience: '', state: '', city: '', exam: '' });
+                      setFilters({ search: '', category: '', subject: '', experience: '', state: '', city: '', exam: '', board: '', preferedState: '', immediateOnly: '', verifiedOnly: '', hasResumeOnly: '', ctcBand: '' });
                       resetToFirstPage(cleared);
                       scheduleServerFetch(cleared, 1, false);
                     }}

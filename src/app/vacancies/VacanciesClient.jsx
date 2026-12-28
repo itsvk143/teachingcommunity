@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Briefcase, MapPin, Building2, Plus, X, Search, Filter, Loader2 } from 'lucide-react';
+import { Briefcase, Bookmark, MapPin, Building2, Plus, X, Search, Filter, Loader2 } from 'lucide-react';
 import { useSession } from 'next-auth/react';
 import { indianCities } from '@/lib/indianCities';
 import { TEACHING_CATEGORIES } from '@/utils/teachingCategories';
@@ -22,16 +22,33 @@ const NON_TEACHING_ROLES = [
 ];
 
 // Card Component
-const VacancyCard = ({ job }) => (
+const VacancyCard = ({ job, isSaved = false, onToggleSave }) => (
   <div className="bg-white rounded-xl shadow-sm hover:shadow-md transition-shadow duration-300 border border-gray-100 overflow-hidden flex flex-col h-full group">
     <div className="p-6 flex-grow">
-      <div className="flex justify-between items-start mb-4">
+      <div className="flex justify-between items-start mb-4 gap-2">
         <div className="w-12 h-12 bg-blue-50 rounded-lg flex items-center justify-center text-blue-600 font-bold text-xl group-hover:bg-blue-600 group-hover:text-white transition-colors">
           {job.companyName.charAt(0).toUpperCase()}
         </div>
-        <span className="px-3 py-1 bg-green-50 text-green-700 text-xs font-medium rounded-full border border-green-100">
-          {job.jobType}
-        </span>
+        <div className="flex items-center gap-2">
+          <span className="px-3 py-1 bg-green-50 text-green-700 text-xs font-medium rounded-full border border-green-100">
+            {job.jobType}
+          </span>
+          {onToggleSave && (
+            <button
+              type="button"
+              onClick={() => onToggleSave(job._id)}
+              aria-label={isSaved ? 'Remove saved job' : 'Save job'}
+              title={isSaved ? 'Saved' : 'Save Job'}
+              className={`p-1.5 rounded-lg border transition ${
+                isSaved
+                  ? 'bg-amber-50 border-amber-200 text-amber-600'
+                  : 'bg-white border-gray-200 text-gray-400 hover:text-amber-600 hover:border-amber-200'
+              }`}
+            >
+              <Bookmark className={`w-4 h-4 ${isSaved ? 'fill-amber-500 text-amber-500' : ''}`} />
+            </button>
+          )}
+        </div>
       </div>
 
       <h3 className="text-xl font-bold text-gray-800 mb-1 line-clamp-1">{job.jobTitle}</h3>
@@ -214,6 +231,54 @@ export default function VacanciesClient({
 
   const [syncingRole, setSyncingRole] = useState(false);
   const [needsRelogin, setNeedsRelogin] = useState(false);
+  const [savedVacancyIds, setSavedVacancyIds] = useState(() => new Set());
+
+  useEffect(() => {
+    if (!isRegisteredUser) return;
+    let cancelled = false;
+    fetch('/api/saved?itemType=vacancy&idsOnly=1')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && Array.isArray(data?.ids)) {
+          setSavedVacancyIds(new Set(data.ids));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isRegisteredUser]);
+
+  const handleToggleSaveVacancy = async (vacancyId) => {
+    const idStr = String(vacancyId);
+    const alreadySaved = savedVacancyIds.has(idStr);
+    try {
+      if (alreadySaved) {
+        const res = await fetch(
+          `/api/saved?itemType=vacancy&itemId=${encodeURIComponent(idStr)}`,
+          { method: 'DELETE' }
+        );
+        if (!res.ok) throw new Error('Failed to remove bookmark');
+        setSavedVacancyIds((prev) => {
+          const next = new Set(prev);
+          next.delete(idStr);
+          return next;
+        });
+        toast.success('Removed from Saved Jobs');
+      } else {
+        const res = await fetch('/api/saved', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ itemType: 'vacancy', itemId: idStr }),
+        });
+        if (!res.ok) throw new Error('Failed to save job');
+        setSavedVacancyIds((prev) => new Set([...prev, idStr]));
+        toast.success('Job saved to your dashboard');
+      }
+    } catch (err) {
+      toast.error(err.message || 'Could not update bookmark');
+    }
+  };
 
   // Initial vacancies are loaded via Server Component, so we don't fetch on mount.
 
@@ -986,7 +1051,12 @@ export default function VacanciesClient({
           <>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
               {paginatedVacancies.map((job) => (
-                <VacancyCard key={job._id} job={job} />
+                <VacancyCard
+                  key={job._id}
+                  job={job}
+                  isSaved={savedVacancyIds.has(String(job._id))}
+                  onToggleSave={handleToggleSaveVacancy}
+                />
               ))}
             </div>
 

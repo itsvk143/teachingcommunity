@@ -151,6 +151,8 @@ const TeacherSchema = new mongoose.Schema(
     previousInstitutes: { type: String, trim: true },
     previousEmployeeCodes: { type: String, trim: true }, // Optional
     ctc: { type: String, trim: true },
+    isImmediateAvailable: { type: Boolean, default: false },
+    noticePeriod: { type: String, trim: true, maxlength: 80 },
     boards: { type: [String], default: undefined },
     classLevels: { type: [String], default: undefined },
     skills: { type: [String], default: undefined },

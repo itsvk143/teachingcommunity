@@ -1,11 +1,12 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useSession } from 'next-auth/react';
 import {
   ArrowLeft,
+  Bookmark,
   Briefcase,
   MapPin,
   Building2,
@@ -23,6 +24,57 @@ export default function VacancyDetailClient({ vacancy, vacancyId }) {
   const { data: session } = useSession();
   const [applying, setApplying] = useState(false);
   const [hasApplied, setHasApplied] = useState(false);
+  const [isSaved, setIsSaved] = useState(false);
+  const [saveBusy, setSaveBusy] = useState(false);
+
+  useEffect(() => {
+    if (!session?.user || !vacancyId) return;
+    let cancelled = false;
+    fetch('/api/saved?itemType=vacancy&idsOnly=1')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && Array.isArray(data?.ids)) {
+          setIsSaved(data.ids.includes(String(vacancyId)));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [session?.user, vacancyId]);
+
+  const handleToggleSave = async () => {
+    if (!session) {
+      toast.error('Please login to save jobs');
+      router.push('/login');
+      return;
+    }
+    setSaveBusy(true);
+    try {
+      if (isSaved) {
+        const res = await fetch(
+          `/api/saved?itemType=vacancy&itemId=${encodeURIComponent(vacancyId)}`,
+          { method: 'DELETE' }
+        );
+        if (!res.ok) throw new Error('Failed to remove bookmark');
+        setIsSaved(false);
+        toast.success('Removed from Saved Jobs');
+      } else {
+        const res = await fetch('/api/saved', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ itemType: 'vacancy', itemId: vacancyId }),
+        });
+        if (!res.ok) throw new Error('Failed to save job');
+        setIsSaved(true);
+        toast.success('Job saved to your dashboard');
+      }
+    } catch (err) {
+      toast.error(err.message || 'Bookmark update failed');
+    } finally {
+      setSaveBusy(false);
+    }
+  };
 
   const handleApply = async () => {
     if (!session) {
@@ -249,6 +301,20 @@ export default function VacancyDetailClient({ vacancy, vacancyId }) {
                     {applying ? 'Submitting...' : 'Easy Apply Now'}
                   </button>
                 )}
+
+                <button
+                  type="button"
+                  onClick={handleToggleSave}
+                  disabled={saveBusy}
+                  className={`w-full flex items-center justify-center gap-2 py-3 rounded-lg font-semibold border transition text-sm ${
+                    isSaved
+                      ? 'bg-amber-50 border-amber-200 text-amber-800 hover:bg-amber-100'
+                      : 'bg-white border-gray-300 text-gray-700 hover:bg-gray-50'
+                  }`}
+                >
+                  <Bookmark className={`w-4 h-4 ${isSaved ? 'fill-amber-500 text-amber-500' : ''}`} />
+                  {isSaved ? 'Saved in Dashboard' : 'Save Job'}
+                </button>
 
                 {vacancy.googleFormLink && (
                   <>

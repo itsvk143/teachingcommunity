@@ -66,6 +66,8 @@ const TEACHER_CREATE_ALLOWED_FIELDS = [
   'certifications',
   'achievements',
   'ctc',
+  'isImmediateAvailable',
+  'noticePeriod',
   'resumeLink',
   'teachingVideoLink',
   'socialLinks',
@@ -86,7 +88,9 @@ export async function GET(req: Request) {
       }
       filter = { email: { $regex: new RegExp(`^${escapeRegex(normalizedEmail, 254)}$`, 'i') } };
     } else {
-      filter = buildTeacherDirectoryQuery(searchParams).query;
+      filter = buildTeacherDirectoryQuery(searchParams, {
+        allowSalaryFilter: Boolean(viewer.isAdmin || viewer.isAuthorizedRecruiter),
+      }).query;
     }
 
     const { page, limit, skip } = parsePagination(searchParams, 20, 100);
@@ -97,7 +101,7 @@ export async function GET(req: Request) {
 
     if (!viewer.isAuthenticated) {
       teacherQuery.select(
-        '_id unique_id slug name designation subject categories category experience country city state exams photoUrl currentInstitute currentlyWorkingIn languages isVerified sequence contactVisibility'
+        '_id unique_id slug name designation subject categories category experience country city state preferedState boards exams photoUrl currentInstitute currentlyWorkingIn languages isVerified isImmediateAvailable noticePeriod resumeLink sequence contactVisibility'
       );
     }
 
@@ -153,6 +157,16 @@ export async function POST(req: Request) {
       body,
       TEACHER_CREATE_ALLOWED_FIELDS
     );
+
+    if (safeData.ctc !== undefined) {
+      // preserve existing string coercion cleanly
+    }
+    if (safeData.isImmediateAvailable !== undefined) {
+      safeData.isImmediateAvailable = Boolean(safeData.isImmediateAvailable);
+    }
+    if (typeof safeData.noticePeriod === 'string') {
+      safeData.noticePeriod = safeData.noticePeriod.trim().slice(0, 80);
+    }
 
     const imageValidation = validateAndNormalizeImageFields(safeData, ['photoUrl']);
     if (!imageValidation.ok) {

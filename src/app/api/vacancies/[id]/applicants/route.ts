@@ -4,11 +4,9 @@ import dbConnect from '@/lib/dbConnect';
 import Application from '@/model/Application';
 import Teacher from '@/model/Teacher';
 import NonTeacher from '@/model/NonTeacher';
-import Coaching from '@/model/Coaching';
-import School from '@/model/School';
-import Consultant from '@/model/Consultant';
 import Vacancy from '@/model/Vacancy';
 import { requireAuth } from '@/lib/security';
+import { isAuthorizedForVacancy } from '@/lib/vacancyAuth';
 
 export async function GET(_req: Request, props: { params: Promise<{ id: string }> }) {
   const params = await props.params;
@@ -34,40 +32,8 @@ export async function GET(_req: Request, props: { params: Promise<{ id: string }
       return NextResponse.json({ message: 'Vacancy not found' }, { status: 404 });
     }
 
-    const userEmail = (user.email || '').trim().toLowerCase();
-    const isAdminOrHr = user.role === 'admin' || user.role === 'hr';
-    const isDirectOwner = Boolean(user.id && vacancy.postedBy && String(vacancy.postedBy) === String(user.id));
-
-    // Verify organization recruiter ownership (never trusting client headers or arbitrary companyName string)
-    let isAuthorizedOrgOwner = false;
-    if (!isAdminOrHr && !isDirectOwner && vacancy.postedBy) {
-      const ownerQuery = {
-        $and: [
-          {
-            $or: [
-              { owner_user_id: user.id },
-              ...(userEmail ? [{ email: userEmail }] : []),
-            ],
-          },
-          { is_approved: { $ne: false } },
-          {
-            $or: [
-              { owner_user_id: vacancy.postedBy },
-              ...(vacancy.contactEmail ? [{ email: String(vacancy.contactEmail).trim().toLowerCase() }] : []),
-            ],
-          },
-        ],
-      };
-
-      const [ownsCoaching, ownsSchool, ownsConsultant] = await Promise.all([
-        Coaching.exists(ownerQuery),
-        School.exists(ownerQuery),
-        Consultant.exists(ownerQuery),
-      ]);
-      isAuthorizedOrgOwner = Boolean(ownsCoaching || ownsSchool || ownsConsultant);
-    }
-
-    if (!isAdminOrHr && !isDirectOwner && !isAuthorizedOrgOwner) {
+    const isAuthorizedOrgOwner = await isAuthorizedForVacancy(user, vacancy);
+    if (!isAuthorizedOrgOwner) {
       return NextResponse.json({ message: 'Forbidden' }, { status: 403 });
     }
 
@@ -77,8 +43,12 @@ export async function GET(_req: Request, props: { params: Promise<{ id: string }
       .lean()) as unknown as Array<{
       _id: unknown;
       vacancyId: unknown;
+      status?: string;
+      employerNotes?: string;
+      statusHistory?: unknown[];
       appliedAt?: Date;
       createdAt?: Date;
+      updatedAt?: Date;
       userId?: { _id?: unknown; name?: string; email?: string; role?: string } | null;
     }>;
 
@@ -155,6 +125,8 @@ export async function GET(_req: Request, props: { params: Promise<{ id: string }
 
       return {
         ...app,
+        status: app.status || 'Applied',
+        employerNotes: app.employerNotes || '',
         applicantType,
         profile: chosenProfile || null,
       };

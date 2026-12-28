@@ -1,33 +1,87 @@
 import mongoose from 'mongoose';
 
-const ApplicationSchema = new mongoose.Schema(
-    {
-        vacancyId: {
-            type: mongoose.Schema.Types.ObjectId,
-            ref: 'Vacancy',
-            required: true,
-            index: true,
-        },
-        userId: {
-            type: mongoose.Schema.Types.ObjectId,
-            ref: 'User',
-            required: true,
-            index: true,
-        },
-        appliedAt: {
-            type: Date,
-            default: Date.now,
-        },
-        // Optional: store simple snapshot if user profile changes?
-        // User request says "fetch ... existing profile details", implies dynamic, but snapshot is safer.
-        // However, request says "By using the 'logged-in user's ID,' you ensure the dashboard pulls the most up-to-date info"
-        // So we should NOT snapshot.
+export const APPLICATION_STATUSES = [
+  'Applied',
+  'Shortlisted',
+  'Interview',
+  'Rejected',
+  'Hired',
+] as const;
+
+export type ApplicationStatus = (typeof APPLICATION_STATUSES)[number];
+
+const StatusHistoryEntrySchema = new mongoose.Schema(
+  {
+    status: {
+      type: String,
+      enum: APPLICATION_STATUSES,
+      required: true,
     },
-    { timestamps: true }
+    note: {
+      type: String,
+      trim: true,
+      maxlength: 1000,
+    },
+    changedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+    },
+    changedByRole: {
+      type: String,
+      trim: true,
+    },
+    changedAt: {
+      type: Date,
+      default: Date.now,
+    },
+  },
+  { _id: false }
 );
 
-// Prevent duplicate applications
+const ApplicationSchema = new mongoose.Schema(
+  {
+    vacancyId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Vacancy',
+      required: true,
+      index: true,
+    },
+    userId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      required: true,
+      index: true,
+    },
+    status: {
+      type: String,
+      enum: APPLICATION_STATUSES,
+      default: 'Applied',
+      index: true,
+    },
+    employerNotes: {
+      type: String,
+      trim: true,
+      maxlength: 2000,
+      default: '',
+    },
+    statusHistory: {
+      type: [StatusHistoryEntrySchema],
+      default: [],
+    },
+    updatedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+    },
+    appliedAt: {
+      type: Date,
+      default: Date.now,
+    },
+  },
+  { timestamps: true }
+);
+
+// Prevent duplicate applications and speed up per-vacancy stage sorting
 ApplicationSchema.index({ vacancyId: 1, userId: 1 }, { unique: true });
 
 export default mongoose.models.Application ||
-    mongoose.model('Application', ApplicationSchema);
+  mongoose.model('Application', ApplicationSchema);

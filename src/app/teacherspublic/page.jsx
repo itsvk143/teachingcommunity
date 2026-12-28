@@ -22,15 +22,24 @@ export default async function TeachersListRoot(props) {
                 ? resolvedSearchParams.page[0] || ''
                 : '';
 
-    const { query: filterQuery, filters: initialFilters } = buildTeacherDirectoryQuery(resolvedSearchParams);
-
     let initialTeachers = [];
     let initialPagination = { total: 0, page: 1, limit: ITEMS_PER_PAGE, pages: 1 };
+    let initialFilters = {};
+    let canUseSalaryFilter = false;
+    let canShortlist = false;
 
     try {
         await dbConnect();
         const viewer = await getViewerAccess();
-        const total = await Teacher.countDocuments(filterQuery);
+        canUseSalaryFilter = Boolean(viewer.isAdmin || viewer.isAuthorizedRecruiter);
+        canShortlist = canUseSalaryFilter;
+
+        const built = buildTeacherDirectoryQuery(resolvedSearchParams, {
+            allowSalaryFilter: canUseSalaryFilter,
+        });
+        initialFilters = built.filters;
+
+        const total = await Teacher.countDocuments(built.query);
         const totalPages = Math.max(1, Math.ceil(total / ITEMS_PER_PAGE));
 
         const parsedPage = Number(initialPageParam);
@@ -40,14 +49,14 @@ export default async function TeachersListRoot(props) {
                 : 1;
         const skip = (resolvedPage - 1) * ITEMS_PER_PAGE;
 
-        const dbQuery = Teacher.find(filterQuery)
+        const dbQuery = Teacher.find(built.query)
             .sort({ sequence: 1, createdAt: 1 })
             .skip(skip)
             .limit(ITEMS_PER_PAGE);
 
         if (!viewer.isAuthenticated) {
             dbQuery.select(
-                '_id unique_id slug name designation subject categories category experience country city state exams photoUrl currentInstitute currentlyWorkingIn languages isVerified sequence contactVisibility'
+                '_id unique_id slug name designation subject categories category experience country city state preferedState boards exams photoUrl currentInstitute currentlyWorkingIn languages isVerified isImmediateAvailable noticePeriod resumeLink sequence contactVisibility'
             );
         }
 
@@ -71,6 +80,8 @@ export default async function TeachersListRoot(props) {
             initialPageParam={initialPageParam}
             initialPagination={initialPagination}
             initialFilters={initialFilters}
+            canUseSalaryFilter={canUseSalaryFilter}
+            canShortlist={canShortlist}
         />
     );
 }

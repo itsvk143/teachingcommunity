@@ -22,7 +22,8 @@ function combineAnd(clauses: Record<string, unknown>[]): Record<string, unknown>
 }
 
 export function buildTeacherDirectoryQuery(
-  params: URLSearchParams | Record<string, string | string[] | undefined>
+  params: URLSearchParams | Record<string, string | string[] | undefined>,
+  options: { allowSalaryFilter?: boolean } = {}
 ): { query: Record<string, unknown>; filters: Record<string, string> } {
   const search = getFirstParam(params, 'search');
   const category = getFirstParam(params, 'category');
@@ -31,6 +32,13 @@ export function buildTeacherDirectoryQuery(
   const state = getFirstParam(params, 'state');
   const city = getFirstParam(params, 'city');
   const exam = getFirstParam(params, 'exam');
+  const board = getFirstParam(params, 'board');
+  const preferedState = getFirstParam(params, 'preferedState');
+  const immediateOnly = getFirstParam(params, 'immediateOnly');
+  const verifiedOnly = getFirstParam(params, 'verifiedOnly');
+  const hasResumeOnly = getFirstParam(params, 'hasResumeOnly');
+  const rawCtcBand = getFirstParam(params, 'ctcBand');
+  const ctcBand = options.allowSalaryFilter ? rawCtcBand : '';
 
   const clauses: Record<string, unknown>[] = [];
 
@@ -68,9 +76,57 @@ export function buildTeacherDirectoryQuery(
     clauses.push({ exams: new RegExp(escapeRegex(exam, 100), 'i') });
   }
 
+  if (board) {
+    clauses.push({ boards: new RegExp(`^${escapeRegex(board, 80)}$`, 'i') });
+  }
+
+  if (preferedState) {
+    clauses.push({
+      preferedState: new RegExp(`^${escapeRegex(preferedState, 100)}$`, 'i'),
+    });
+  }
+
+  if (immediateOnly === 'true' || immediateOnly === '1') {
+    clauses.push({ isImmediateAvailable: true });
+  }
+
+  if (verifiedOnly === 'true' || verifiedOnly === '1') {
+    clauses.push({ isVerified: true });
+  }
+
+  if (hasResumeOnly === 'true' || hasResumeOnly === '1') {
+    clauses.push({ resumeLink: { $exists: true, $nin: ['', null] } });
+  }
+
+  if (ctcBand) {
+    if (ctcBand === '0-5') {
+      clauses.push({ ctc: { $regex: /^(?:0|[1-4](?:\.\d+)?|5(?:\.0+)?)\b/i } });
+    } else if (ctcBand === '5-10') {
+      clauses.push({ ctc: { $regex: /^(?:[5-9](?:\.\d+)?|10(?:\.0+)?)\b/i } });
+    } else if (ctcBand === '10-20') {
+      clauses.push({ ctc: { $regex: /^(?:1[0-9](?:\.\d+)?|20(?:\.0+)?)\b/i } });
+    } else if (ctcBand === '20+') {
+      clauses.push({ ctc: { $regex: /^(?:[2-9]\d|\d{3,})/i } });
+    }
+  }
+
   return {
     query: combineAnd(clauses),
-    filters: { search, category, subject, experience, state, city, exam },
+    filters: {
+      search,
+      category,
+      subject,
+      experience,
+      state,
+      city,
+      exam,
+      board,
+      preferedState,
+      immediateOnly: immediateOnly === 'true' || immediateOnly === '1' ? 'true' : '',
+      verifiedOnly: verifiedOnly === 'true' || verifiedOnly === '1' ? 'true' : '',
+      hasResumeOnly: hasResumeOnly === 'true' || hasResumeOnly === '1' ? 'true' : '',
+      ctcBand,
+    },
   };
 }
 

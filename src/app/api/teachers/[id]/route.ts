@@ -51,6 +51,8 @@ const TEACHER_ALLOWED_UPDATE_FIELDS = [
   'certifications',
   'achievements',
   'ctc',
+  'isImmediateAvailable',
+  'noticePeriod',
   'resumeLink',
   'teachingVideoLink',
   'socialLinks',
@@ -126,6 +128,13 @@ export async function PUT(
       : TEACHER_ALLOWED_UPDATE_FIELDS;
 
     const safeUpdateData = pickAllowedFields<Record<string, unknown>>(data, allowedFields);
+
+    if (safeUpdateData.isImmediateAvailable !== undefined) {
+      safeUpdateData.isImmediateAvailable = Boolean(safeUpdateData.isImmediateAvailable);
+    }
+    if (typeof safeUpdateData.noticePeriod === 'string') {
+      safeUpdateData.noticePeriod = safeUpdateData.noticePeriod.trim().slice(0, 80);
+    }
 
     const imageValidation = validateAndNormalizeImageFields(safeUpdateData, ['photoUrl']);
     if (!imageValidation.ok) {
