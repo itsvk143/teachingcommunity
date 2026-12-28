@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server';
+import { after, NextResponse } from 'next/server';
 import mongoose from 'mongoose';
 import { getServerSession, type AuthOptions } from 'next-auth';
 import dbConnect from '@/lib/dbConnect';
@@ -7,6 +7,7 @@ import Vacancy from '@/model/Vacancy';
 import { authOptions } from '@/lib/auth';
 import { parsePagination, requireAuth } from '@/lib/security';
 import { checkSharedRateLimitWithMeta, getRequestClientIp } from '@/lib/rateLimit';
+import { createNotificationSafe } from '@/lib/notifications';
 
 export async function GET(req: Request) {
     try {
@@ -121,6 +122,21 @@ export async function POST(req: Request) {
             vacancyId,
             userId: user.id,
         });
+
+        if (vacancy.postedBy && String(vacancy.postedBy) !== String(user.id)) {
+            const posterId = String(vacancy.postedBy);
+            const applicantName = user.name || 'An educator';
+            const jobTitle = vacancy.jobTitle || 'your vacancy';
+            after(async () => {
+                await createNotificationSafe({
+                    userId: posterId,
+                    type: 'application_received',
+                    title: 'New Application Received',
+                    body: `${applicantName} applied for ${jobTitle}.`,
+                    href: `/vacancies/${vacancyId}/applicants`,
+                });
+            });
+        }
 
         return NextResponse.json(
             { message: 'Application submitted successfully', application },

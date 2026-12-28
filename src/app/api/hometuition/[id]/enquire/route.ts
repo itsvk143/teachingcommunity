@@ -1,10 +1,12 @@
-import { NextResponse } from 'next/server';
+import { after, NextResponse } from 'next/server';
 import { isValidObjectId } from 'mongoose';
 import dbConnect from '@/lib/dbConnect';
 import HomeTuition from '@/model/HomeTuition';
 import Message from '@/model/Message';
+import User from '@/model/User';
 import { requireAuth } from '@/lib/security';
 import { checkEndpointRateLimit, getClientIp, getViewerAccess } from '@/lib/privacy';
+import { createNotificationSafe } from '@/lib/notifications';
 
 export async function POST(
   req: Request,
@@ -78,6 +80,29 @@ export async function POST(
       receiverEmail: post.userEmail.trim().toLowerCase(),
       subject: `Tuition Enquiry: ${post.subject || 'Tuition'} (${post.classGrade || ''})`.trim(),
       content: rawContent,
+    });
+
+    const ownerEmail = post.userEmail.trim().toLowerCase();
+    const subjectLabel = post.subject || 'Home Tuition';
+    const senderLabel = user.name || 'An educator';
+    after(async () => {
+      try {
+        await dbConnect();
+        const ownerUser = (await User.findOne({ email: ownerEmail })
+          .select('_id')
+          .lean()) as { _id?: unknown } | null;
+        if (ownerUser?._id) {
+          await createNotificationSafe({
+            userId: ownerUser._id,
+            type: 'tuition_enquiry',
+            title: 'New Home Tuition Enquiry',
+            body: `${senderLabel} enquired about your ${subjectLabel} requirement.`,
+            href: `/hometuition/${id}`,
+          });
+        }
+      } catch (err) {
+        console.error('Tuition enquiry notification error:', err instanceof Error ? err.message : 'error');
+      }
     });
 
     return NextResponse.json(

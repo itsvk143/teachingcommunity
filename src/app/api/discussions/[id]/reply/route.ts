@@ -1,9 +1,10 @@
-import { NextResponse } from 'next/server';
+import { after, NextResponse } from 'next/server';
 import { isValidObjectId } from 'mongoose';
 import dbConnect from '@/lib/dbConnect';
 import Discussion, { MAX_REPLIES_PER_THREAD } from '@/model/Discussion';
 import { checkUserSuspension, getSessionUser } from '@/lib/security';
 import { canRoleAccessDiscussionCategory } from '@/lib/discussionCategories';
+import { createNotificationSafe } from '@/lib/notifications';
 import {
   DISCUSSION_LIMITS,
   buildDiscussionViewer,
@@ -120,6 +121,19 @@ export async function POST(
     const savedReply = updatedDiscussion.replies[updatedDiscussion.replies.length - 1] || newReply;
     const viewer = buildDiscussionViewer(sessionUser, false);
     const threadAuthorId = existingThread.authorId ? String(existingThread.authorId) : '';
+
+    if (threadAuthorId && threadAuthorId !== String(userId)) {
+      const replierLabel = typeof name === 'string' && name.trim() ? name.trim() : 'A member';
+      after(async () => {
+        await createNotificationSafe({
+          userId: threadAuthorId,
+          type: 'discussion_reply',
+          title: 'New Discussion Reply',
+          body: `${replierLabel} replied to your discussion thread.`,
+          href: `/discussion/${id}`,
+        });
+      });
+    }
 
     return NextResponse.json(
       serializeDiscussionReply(savedReply, threadAuthorId, viewer, true),

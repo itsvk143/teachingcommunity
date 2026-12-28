@@ -8,6 +8,7 @@ import { escapeHtml, requireAuth } from '@/lib/security';
 import { isAuthorizedForVacancy } from '@/lib/vacancyAuth';
 import { checkSharedRateLimitWithMeta, getRequestClientIp } from '@/lib/rateLimit';
 import { sendTransactionalEmail } from '@/lib/email';
+import { createNotificationSafe } from '@/lib/notifications';
 
 function isValidStatus(value: unknown): value is ApplicationStatus {
   return typeof value === 'string' && (APPLICATION_STATUSES as readonly string[]).includes(value);
@@ -136,12 +137,20 @@ export async function PATCH(
 
       after(async () => {
         try {
+          await createNotificationSafe({
+            userId: applicantId,
+            type: 'application_stage',
+            title: `Application ${nextStatus}`,
+            body: `Your application for ${jobTitle} at ${companyName} moved to ${nextStatus}.`,
+            href: '/dashboard',
+          });
+
           await dbConnect();
           const candidate = (await User.findById(applicantId)
-            .select('name email')
-            .lean()) as { name?: string; email?: string } | null;
+            .select('name email emailAlertsEnabled')
+            .lean()) as { name?: string; email?: string; emailAlertsEnabled?: boolean } | null;
 
-          if (!candidate?.email) return;
+          if (!candidate?.email || candidate.emailAlertsEnabled === false) return;
 
           const safeName = escapeHtml(candidate.name || 'Candidate');
           const safeJob = escapeHtml(jobTitle);

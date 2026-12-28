@@ -68,6 +68,8 @@ export default function Dashboard() {
   const [savedItems, setSavedItems] = useState([]);
   const [withdrawAppTarget, setWithdrawAppTarget] = useState(null);
   const [withdrawBusy, setWithdrawBusy] = useState(false);
+  const [emailAlertsEnabled, setEmailAlertsEnabled] = useState(true);
+  const [emailAlertsBusy, setEmailAlertsBusy] = useState(false);
   const [profilesLoading, setProfilesLoading] = useState(true);
   const [activityLoading, setActivityLoading] = useState(true);
   const [sessionSlow, setSessionSlow] = useState(false);
@@ -289,6 +291,14 @@ export default function Dashboard() {
         setUserVacancies(Array.isArray(data?.userVacancies) ? data.userVacancies : []);
         setUserApplications(Array.isArray(data?.userApplications) ? data.userApplications : []);
         setSavedItems(Array.isArray(data?.savedItems) ? data.savedItems : []);
+
+        fetchWithTimeout('/api/user/account', controller.signal, 6000)
+          .then((prefs) => {
+            if (active && typeof prefs?.emailAlertsEnabled === 'boolean') {
+              setEmailAlertsEnabled(prefs.emailAlertsEnabled);
+            }
+          })
+          .catch(() => {});
       } catch (err) {
         if (!active || err?.name === "AbortError") return;
         console.error("Dashboard activity fetch failed:", err);
@@ -1075,18 +1085,25 @@ export default function Dashboard() {
                   {savedItems.map((saved) => {
                     const target = saved.item;
                     const isVacancy = saved.itemType === 'vacancy';
+                    const isResource = saved.itemType === 'resource';
                     const title = isVacancy
                       ? target?.jobTitle || 'Saved Job'
-                      : target?.name || 'Shortlisted Candidate';
+                      : isResource
+                        ? target?.title || 'Saved Resource'
+                        : target?.name || 'Shortlisted Candidate';
                     const subtitle = isVacancy
                       ? target?.companyName || 'Opportunity'
-                      : target?.designation || target?.currentInstitute || saved.folderName || 'Educator';
+                      : isResource
+                        ? target?.subject || target?.resourceType || 'Digital Library'
+                        : target?.designation || target?.currentInstitute || saved.folderName || 'Educator';
                     const href = target
                       ? isVacancy
                         ? `/vacancies/${saved.itemId}`
-                        : saved.candidateKind === 'non-teacher'
-                          ? `/nonteacherspublic/${saved.itemId}`
-                          : `/teacherspublic/${saved.itemId}`
+                        : isResource
+                          ? '/library'
+                          : saved.candidateKind === 'non-teacher'
+                            ? `/nonteacherspublic/${saved.itemId}`
+                            : `/teacherspublic/${saved.itemId}`
                       : null;
 
                     return (
@@ -1097,7 +1114,7 @@ export default function Dashboard() {
                         <div>
                           <div className="flex items-center justify-between gap-2 mb-1">
                             <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide bg-amber-50 text-amber-800 border border-amber-200">
-                              {isVacancy ? 'Saved Job' : saved.folderName || 'Shortlist'}
+                              {isVacancy ? 'Saved Job' : isResource ? 'Library Resource' : saved.folderName || 'Shortlist'}
                             </span>
                             <button
                               type="button"
@@ -1139,29 +1156,69 @@ export default function Dashboard() {
             </div>
           </div>
 
-          {/* ACCOUNT SETTINGS & SELF-SERVICE DELETION */}
-          {session?.user?.role !== 'admin' && (
-            <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          {/* ACCOUNT SETTINGS & EMAIL ALERT PREFERENCES */}
+          <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-5 sm:p-6 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <h2 className="text-base font-bold text-gray-900">Account Settings</h2>
+                <h2 className="text-base font-bold text-gray-900">Email Alert Preferences</h2>
                 <p className="text-xs text-gray-500 mt-1">
-                  Permanently remove your TeachingCommunity login and personal profile records.
+                  Receive transactional email updates when your application stage changes.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setDeleteConfirmText('');
-                  setDeletePassword('');
-                  setDeleteError('');
-                  setShowDeleteModal(true);
-                }}
-                className="px-4 py-2 rounded-xl border border-red-200 bg-red-50 text-red-700 text-xs font-semibold hover:bg-red-100 transition shrink-0"
-              >
-                Delete My Account
-              </button>
+              <label className="inline-flex items-center gap-2.5 cursor-pointer shrink-0">
+                <input
+                  type="checkbox"
+                  checked={emailAlertsEnabled}
+                  disabled={emailAlertsBusy}
+                  onChange={async (e) => {
+                    const nextVal = e.target.checked;
+                    setEmailAlertsBusy(true);
+                    try {
+                      const res = await fetch('/api/user/account', {
+                        method: 'PATCH',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ emailAlertsEnabled: nextVal }),
+                      });
+                      if (!res.ok) throw new Error('Update failed');
+                      setEmailAlertsEnabled(nextVal);
+                      toast.success(nextVal ? 'Email alerts enabled' : 'Email alerts paused');
+                    } catch {
+                      toast.error('Failed to update email alert preference');
+                    } finally {
+                      setEmailAlertsBusy(false);
+                    }
+                  }}
+                  className="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                />
+                <span className="text-xs font-semibold text-gray-700">
+                  {emailAlertsEnabled ? 'Alerts Enabled' : 'Alerts Paused'}
+                </span>
+              </label>
             </div>
-          )}
+
+            {session?.user?.role !== 'admin' && (
+              <div className="pt-4 border-t border-gray-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                  <h2 className="text-base font-bold text-gray-900">Account Settings</h2>
+                  <p className="text-xs text-gray-500 mt-1">
+                    Permanently remove your TeachingCommunity login and personal profile records.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDeleteConfirmText('');
+                    setDeletePassword('');
+                    setDeleteError('');
+                    setShowDeleteModal(true);
+                  }}
+                  className="px-4 py-2 rounded-xl border border-red-200 bg-red-50 text-red-700 text-xs font-semibold hover:bg-red-100 transition shrink-0"
+                >
+                  Delete My Account
+                </button>
+              </div>
+            )}
+          </div>
 
         </div>
       </div>

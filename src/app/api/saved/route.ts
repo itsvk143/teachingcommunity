@@ -5,6 +5,7 @@ import SavedItem, { SAVED_ITEM_TYPES, type SavedItemType } from '@/model/SavedIt
 import Vacancy from '@/model/Vacancy';
 import Teacher from '@/model/Teacher';
 import NonTeacher from '@/model/NonTeacher';
+import LibraryResource from '@/model/LibraryResource';
 import { escapeRegex, parsePagination, requireAuth } from '@/lib/security';
 import {
   getViewerAccess,
@@ -92,8 +93,11 @@ export async function GET(req: Request) {
     const candidateIds = savedDocs
       .filter((d) => d.itemType === 'candidate')
       .map((d) => d.itemId);
+    const resourceIds = savedDocs
+      .filter((d) => d.itemType === 'resource')
+      .map((d) => d.itemId);
 
-    const [vacancies, teachers, nonTeachers, viewer] = await Promise.all([
+    const [vacancies, teachers, nonTeachers, resources, viewer] = await Promise.all([
       vacancyIds.length > 0
         ? Vacancy.find({ _id: { $in: vacancyIds }, isApproved: { $ne: false } })
             .select('jobTitle companyName location city state jobType salary salaryMin salaryMax vacancyCategory')
@@ -104,6 +108,11 @@ export async function GET(req: Request) {
         : Promise.resolve([]),
       candidateIds.length > 0
         ? NonTeacher.find({ _id: { $in: candidateIds } }).lean()
+        : Promise.resolve([]),
+      resourceIds.length > 0
+        ? LibraryResource.find({ _id: { $in: resourceIds }, isApproved: { $ne: false } })
+            .select('title subject exam classLevel resourceType url')
+            .lean()
         : Promise.resolve([]),
       getViewerAccess(user),
     ]);
@@ -123,6 +132,9 @@ export async function GET(req: Request) {
         sanitizeNonTeacherListItem(nt, viewer),
       ])
     );
+    const resourceMap = new Map(
+      (resources as Array<Record<string, unknown>>).map((r) => [String(r._id), r])
+    );
 
     const hydrated = savedDocs.map((doc) => {
       const idStr = String(doc.itemId);
@@ -131,6 +143,8 @@ export async function GET(req: Request) {
         target = vacancyMap.get(idStr) || null;
       } else if (doc.itemType === 'candidate') {
         target = teacherMap.get(idStr) || nonTeacherMap.get(idStr) || null;
+      } else if (doc.itemType === 'resource') {
+        target = resourceMap.get(idStr) || null;
       }
       return {
         _id: String(doc._id),
@@ -228,6 +242,11 @@ export async function POST(req: Request) {
           }
           resolvedCandidateKind = 'non-teacher';
         }
+      }
+    } else if (itemType === 'resource') {
+      const exists = await LibraryResource.exists({ _id: itemId, isApproved: { $ne: false } });
+      if (!exists) {
+        return NextResponse.json({ error: 'Library resource not found' }, { status: 404 });
       }
     }
 

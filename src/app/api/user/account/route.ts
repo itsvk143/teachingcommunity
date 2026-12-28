@@ -11,6 +11,48 @@ import Application from '@/model/Application';
 import { requireAuth } from '@/lib/security';
 import { checkSharedRateLimitWithMeta } from '@/lib/rateLimit';
 
+export async function GET() {
+  try {
+    const { user, error } = await requireAuth({ checkSuspension: true });
+    if (error) return error;
+
+    await dbConnect();
+    const dbUser = (await User.findById(user.id)
+      .select('emailAlertsEnabled')
+      .lean()) as { emailAlertsEnabled?: boolean } | null;
+
+    return NextResponse.json({
+      emailAlertsEnabled: dbUser?.emailAlertsEnabled !== false,
+    });
+  } catch {
+    return NextResponse.json({ error: 'Failed to load account preferences' }, { status: 500 });
+  }
+}
+
+export async function PATCH(req: Request) {
+  try {
+    const { user, error } = await requireAuth({ checkSuspension: true });
+    if (error) return error;
+
+    const body = await req.json().catch(() => ({}));
+    if (typeof body?.emailAlertsEnabled !== 'boolean') {
+      return NextResponse.json(
+        { error: 'emailAlertsEnabled boolean is required' },
+        { status: 400 }
+      );
+    }
+
+    await dbConnect();
+    await User.findByIdAndUpdate(user.id, {
+      $set: { emailAlertsEnabled: body.emailAlertsEnabled },
+    });
+
+    return NextResponse.json({ emailAlertsEnabled: body.emailAlertsEnabled });
+  } catch {
+    return NextResponse.json({ error: 'Failed to update preferences' }, { status: 500 });
+  }
+}
+
 export async function DELETE(req: Request) {
   try {
     const { user, error } = await requireAuth({ checkSuspension: true });

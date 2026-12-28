@@ -28,8 +28,9 @@ const userSchema = new mongoose.Schema({
   },
   isSuspended: { type: Boolean, default: false },
   suspensionEndDate: { type: Date, default: null },
-  // Optional verification & password recovery fields (legacy docs without emailVerified remain valid)
+  // Optional verification, notification preference & password recovery fields
   emailVerified: { type: Boolean },
+  emailAlertsEnabled: { type: Boolean },
   emailVerifiedAt: { type: Date, default: null },
   verificationTokenHash: { type: String, default: null },
   verificationTokenExpiresAt: { type: Date, default: null },

@@ -12,6 +12,7 @@ import HomeTuition from '@/model/HomeTuition';
 import Vacancy from '@/model/Vacancy';
 import Application from '@/model/Application';
 import SavedItem from '@/model/SavedItem';
+import LibraryResource from '@/model/LibraryResource';
 import {
   escapeRegex,
   requireAuth,
@@ -171,8 +172,9 @@ async function fetchActivitySection(user: SessionUser, normalizedEmail: string) 
 
   const savedVacancyIds = savedTyped.filter((s) => s.itemType === 'vacancy').map((s) => s.itemId);
   const savedCandidateIds = savedTyped.filter((s) => s.itemType === 'candidate').map((s) => s.itemId);
+  const savedResourceIds = savedTyped.filter((s) => s.itemType === 'resource').map((s) => s.itemId);
 
-  const [savedVacancies, savedTeachers, savedNonTeachers] = await Promise.all([
+  const [savedVacancies, savedTeachers, savedNonTeachers, savedResources] = await Promise.all([
     savedVacancyIds.length > 0
       ? Vacancy.find({ _id: { $in: savedVacancyIds }, isApproved: { $ne: false } })
           .select('jobTitle companyName location city state jobType salaryMin salaryMax vacancyCategory')
@@ -183,6 +185,11 @@ async function fetchActivitySection(user: SessionUser, normalizedEmail: string) 
       : Promise.resolve([]),
     savedCandidateIds.length > 0
       ? NonTeacher.find({ _id: { $in: savedCandidateIds } }).lean()
+      : Promise.resolve([]),
+    savedResourceIds.length > 0
+      ? LibraryResource.find({ _id: { $in: savedResourceIds }, isApproved: { $ne: false } })
+          .select('title subject exam classLevel resourceType url')
+          .lean()
       : Promise.resolve([]),
   ]);
 
@@ -201,6 +208,9 @@ async function fetchActivitySection(user: SessionUser, normalizedEmail: string) 
       sanitizeNonTeacherListItem(nt, viewer),
     ])
   );
+  const savedResourceMap = new Map(
+    (savedResources as Array<Record<string, unknown>>).map((r) => [String(r._id), r])
+  );
 
   const savedItems = savedTyped.map((s) => {
     const idStr = String(s.itemId);
@@ -209,6 +219,8 @@ async function fetchActivitySection(user: SessionUser, normalizedEmail: string) 
       item = savedVacancyMap.get(idStr) || null;
     } else if (s.itemType === 'candidate') {
       item = savedTeacherMap.get(idStr) || savedNonTeacherMap.get(idStr) || null;
+    } else if (s.itemType === 'resource') {
+      item = savedResourceMap.get(idStr) || null;
     }
     return {
       _id: String(s._id),
