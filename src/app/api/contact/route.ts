@@ -1,17 +1,19 @@
 import { NextResponse } from 'next/server';
 import dbConnect from '@/lib/dbConnect';
 import ContactMessage from '@/model/ContactMessage';
-import { checkEndpointRateLimit, getClientIp } from '@/lib/privacy';
+import { getClientIp } from '@/lib/privacy';
+import { checkSharedRateLimitWithMeta } from '@/lib/rateLimit';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export async function POST(req: Request) {
   try {
     const clientIp = getClientIp(req);
-    if (!checkEndpointRateLimit(`contact-post:${clientIp}`, 5, 10 * 60_000)) {
+    const rate = await checkSharedRateLimitWithMeta(`contact-post:${clientIp}`, 5, 10 * 60_000);
+    if (!rate.allowed) {
       return NextResponse.json(
         { error: 'Too many contact submissions. Please try again later.' },
-        { status: 429 }
+        { status: 429, headers: { 'Retry-After': String(rate.retryAfterSeconds) } }
       );
     }
 

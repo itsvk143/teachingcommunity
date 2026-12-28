@@ -16,6 +16,7 @@ import {
 import { isValidImageInput, normalizeImageUrl } from '@/lib/imageUtils';
 import { normalizeLanguagesInput } from '@/utils/locations';
 import { validateTeacherSupplementalFields, validateWorkHistory } from '@/lib/teacherProfileUtils';
+import { checkSharedRateLimitWithMeta, getRequestClientIp } from '@/lib/rateLimit';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -121,6 +122,19 @@ export async function POST(req: Request) {
   try {
     const { user, error } = await requireAuth({ checkSuspension: true });
     if (error) return error;
+
+    const clientIp = getRequestClientIp(req);
+    const rate = await checkSharedRateLimitWithMeta(
+      `teacher-create:${user.id}:${clientIp}`,
+      10,
+      60 * 60_000
+    );
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: 'Too many profile creation requests. Please try again later.' },
+        { status: 429, headers: { 'Retry-After': String(rate.retryAfterSeconds) } }
+      );
+    }
 
     const body = await req.json();
     await dbConnect();

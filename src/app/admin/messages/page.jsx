@@ -7,14 +7,16 @@ import Link from "next/link";
 
 import {
     LayoutDashboard, Users, Briefcase, GraduationCap,
-    Crown, BookOpen, Search, Mail, Trash2
+    Crown, BookOpen, Search, Mail, Trash2, ShieldAlert, MessageSquareText
 } from "lucide-react";
 
 export default function AdminMessagesPage() {
     const { data: session, status } = useSession();
     const router = useRouter();
 
+    const [activeTab, setActiveTab] = useState("direct"); // 'direct' | 'inquiries'
     const [messages, setMessages] = useState([]);
+    const [inquiries, setInquiries] = useState([]);
     const [loading, setLoading] = useState(true);
     const [searchTerm, setSearchTerm] = useState("");
     const [error, setError] = useState(null);
@@ -28,11 +30,19 @@ export default function AdminMessagesPage() {
     useEffect(() => {
         async function fetchAllMessages() {
             try {
-                const res = await fetch("/api/admin/messages");
-                if (!res.ok) throw new Error("Failed to fetch messages. Admin access required.");
+                const [directRes, contactRes] = await Promise.all([
+                    fetch("/api/admin/messages"),
+                    fetch("/api/admin/contact-messages"),
+                ]);
+                if (!directRes.ok) throw new Error("Failed to fetch messages. Admin access required.");
 
-                const data = await res.json();
-                setMessages(data);
+                const directData = await directRes.json();
+                setMessages(Array.isArray(directData) ? directData : []);
+
+                if (contactRes.ok) {
+                    const contactData = await contactRes.json();
+                    setInquiries(Array.isArray(contactData?.inquiries) ? contactData.inquiries : []);
+                }
             } catch (err) {
                 setError(err.message);
             } finally {
@@ -44,6 +54,22 @@ export default function AdminMessagesPage() {
             fetchAllMessages();
         }
     }, [session]);
+
+    const handleDeleteInquiry = async (id) => {
+        if (!confirm("Are you sure you want to delete this contact inquiry?")) return;
+        try {
+            const res = await fetch(`/api/admin/contact-messages?id=${encodeURIComponent(id)}`, {
+                method: "DELETE",
+            });
+            if (!res.ok) {
+                const data = await res.json().catch(() => ({}));
+                throw new Error(data.error || "Failed to delete contact inquiry");
+            }
+            setInquiries((prev) => prev.filter((item) => item._id !== id));
+        } catch (err) {
+            alert(err.message);
+        }
+    };
 
     const handleDelete = async (id) => {
         if (!confirm("Are you sure you want to delete this message permanently?")) return;
@@ -91,6 +117,16 @@ export default function AdminMessagesPage() {
         );
     });
 
+    const filteredInquiries = inquiries.filter((inq) => {
+        const term = searchTerm.toLowerCase();
+        return (
+            inq.name?.toLowerCase().includes(term) ||
+            inq.email?.toLowerCase().includes(term) ||
+            inq.subject?.toLowerCase().includes(term) ||
+            inq.message?.toLowerCase().includes(term)
+        );
+    });
+
     return (
         <div className="min-h-screen bg-gray-100 flex">
             {/* Sidebar */}
@@ -103,7 +139,9 @@ export default function AdminMessagesPage() {
                 </div>
                 <nav className="flex-1 px-4 space-y-2 overflow-y-auto">
                     <NavLink href="/admin" icon={<LayoutDashboard size={20} />}>Dashboard</NavLink>
+                    <NavLink href="/admin/users" icon={<Users size={20} />}>Manage Users</NavLink>
                     <NavLink href="/admin/messages" active icon={<Mail size={20} />}>Global Inbox</NavLink>
+                    <NavLink href="/admin/discussions" icon={<ShieldAlert size={20} />}>Discussion Moderation</NavLink>
                     <NavLink href="/teachersadmin" icon={<GraduationCap size={20} />}>Manage Teachers</NavLink>
                     <NavLink href="/nonteachersadmin" icon={<Users size={20} />}>Manage Non Teachers</NavLink>
                     <NavLink href="/admin/vacancies" icon={<Briefcase size={20} />}>Manage Vacancies</NavLink>
@@ -146,6 +184,32 @@ export default function AdminMessagesPage() {
                         </div>
                     )}
 
+                    <div className="flex flex-wrap gap-2 mb-6">
+                        <button
+                            type="button"
+                            onClick={() => setActiveTab("direct")}
+                            className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold border transition ${
+                                activeTab === "direct"
+                                    ? "bg-blue-600 text-white border-blue-600"
+                                    : "bg-white text-gray-700 border-gray-200 hover:bg-gray-50"
+                            }`}
+                        >
+                            <Mail className="w-4 h-4" /> Direct Messages ({messages.length})
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setActiveTab("inquiries")}
+                            className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold border transition ${
+                                activeTab === "inquiries"
+                                    ? "bg-blue-600 text-white border-blue-600"
+                                    : "bg-white text-gray-700 border-gray-200 hover:bg-gray-50"
+                            }`}
+                        >
+                            <MessageSquareText className="w-4 h-4" /> Contact Inquiries ({inquiries.length})
+                        </button>
+                    </div>
+
+                    {activeTab === "direct" ? (
                     <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
                         <div className="overflow-x-auto">
                             <table className="w-full text-left text-sm whitespace-nowrap">
@@ -222,6 +286,65 @@ export default function AdminMessagesPage() {
                             <span>Showing <strong>{filteredMessages.length}</strong> messages</span>
                         </div>
                     </div>
+                    ) : (
+                    <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+                        <div className="overflow-x-auto">
+                            <table className="w-full text-left text-sm whitespace-nowrap">
+                                <thead className="bg-gray-50 border-b border-gray-200 text-gray-600">
+                                    <tr>
+                                        <th className="px-6 py-4 font-semibold">Date</th>
+                                        <th className="px-6 py-4 font-semibold">From</th>
+                                        <th className="px-6 py-4 font-semibold">Subject</th>
+                                        <th className="px-6 py-4 font-semibold">Message</th>
+                                        <th className="px-6 py-4 font-semibold text-right">Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody className="divide-y divide-gray-100">
+                                    {filteredInquiries.length > 0 ? (
+                                        filteredInquiries.map((inq) => (
+                                            <tr key={inq._id} className="hover:bg-blue-50/50 transition-colors">
+                                                <td className="px-6 py-4 text-gray-500">
+                                                    {new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(inq.createdAt))}
+                                                </td>
+                                                <td className="px-6 py-4">
+                                                    <div className="font-medium text-gray-900">{inq.name}</div>
+                                                    <div className="text-xs text-gray-500">{inq.email}</div>
+                                                </td>
+                                                <td className="px-6 py-4 font-medium text-gray-900">
+                                                    {inq.subject || "General Inquiry"}
+                                                </td>
+                                                <td className="px-6 py-4">
+                                                    <div className="max-w-md whitespace-normal break-words text-gray-600">
+                                                        {inq.message}
+                                                    </div>
+                                                </td>
+                                                <td className="px-6 py-4 text-right">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleDeleteInquiry(inq._id)}
+                                                        className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-full transition-colors"
+                                                        title="Delete Inquiry"
+                                                    >
+                                                        <Trash2 size={18} />
+                                                    </button>
+                                                </td>
+                                            </tr>
+                                        ))
+                                    ) : (
+                                        <tr>
+                                            <td colSpan="5" className="px-6 py-12 text-center text-gray-500">
+                                                {searchTerm ? "No contact inquiries matching your search." : "No contact inquiries submitted yet."}
+                                            </td>
+                                        </tr>
+                                    )}
+                                </tbody>
+                            </table>
+                        </div>
+                        <div className="bg-gray-50 px-6 py-4 border-t border-gray-200 text-sm text-gray-600">
+                            Showing <strong>{filteredInquiries.length}</strong> contact inquiries
+                        </div>
+                    </div>
+                    )}
 
                 </div>
             </main>

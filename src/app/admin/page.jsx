@@ -95,6 +95,7 @@ export default function AdminDashboard() {
   const sidebarLinks = (
     <>
       <NavLink href="/admin" active icon={<LayoutDashboard size={20} />}>Dashboard</NavLink>
+      <NavLink href="/admin/users" icon={<Users size={20} />}>Manage Users</NavLink>
       <NavLink href="/admin/messages" icon={<Mail size={20} />}>Global Inbox</NavLink>
       <NavLink href="/admin/discussions" icon={<ShieldAlert size={20} />}>Discussion Moderation</NavLink>
       <NavLink href="/teachersadmin" icon={<GraduationCap size={20} />}>Manage Teachers</NavLink>
@@ -207,10 +208,16 @@ export default function AdminDashboard() {
               buttonText="Manage Jobs"
             />
             <ActionCard
-              title="Global Inbox Viewer"
-              description="Read all direct messages."
+              title="Manage Users"
+              description="Search accounts and manage suspensions."
+              href="/admin/users"
+              buttonText="Manage Users"
+            />
+            <ActionCard
+              title="Global Inbox & Inquiries"
+              description="Read direct messages and /contact submissions."
               href="/admin/messages"
-              buttonText="View Inbox Logs"
+              buttonText="View Inbox & Inquiries"
             />
             <ActionCard
               title="Discussion Moderation"

@@ -5,6 +5,8 @@ import dbConnect from '@/lib/dbConnect';
 import Application from '@/model/Application';
 import Vacancy from '@/model/Vacancy';
 import { authOptions } from '@/lib/auth';
+import { requireAuth } from '@/lib/security';
+import { checkSharedRateLimitWithMeta, getRequestClientIp } from '@/lib/rateLimit';
 
 export async function GET() {
     try {
@@ -41,13 +43,19 @@ export async function GET() {
 
 export async function POST(req: Request) {
     try {
-        const session = await getServerSession(authOptions as AuthOptions);
-        const user = session?.user as { id: string; email: string; role: string } | undefined;
+        const { user, error } = await requireAuth({ checkSuspension: true });
+        if (error) return error;
 
-        if (!user || !user.id) {
+        const clientIp = getRequestClientIp(req);
+        const rate = await checkSharedRateLimitWithMeta(
+            `apply:${user.id}:${clientIp}`,
+            30,
+            60 * 60_000
+        );
+        if (!rate.allowed) {
             return NextResponse.json(
-                { message: 'Unauthorized. Please log in to apply.' },
-                { status: 401 }
+                { message: 'Too many applications submitted. Please try again later.' },
+                { status: 429, headers: { 'Retry-After': String(rate.retryAfterSeconds) } }
             );
         }
 

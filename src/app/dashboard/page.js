@@ -73,6 +73,13 @@ export default function Dashboard() {
   const [retryProfilesTick, setRetryProfilesTick] = useState(0);
   const [retryActivityTick, setRetryActivityTick] = useState(0);
   const [applicationsExpanded, setApplicationsExpanded] = useState(false);
+  const [resendVerifyBusy, setResendVerifyBusy] = useState(false);
+  const [resendVerifyMsg, setResendVerifyMsg] = useState("");
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState("");
+  const [deletePassword, setDeletePassword] = useState("");
+  const [deleteError, setDeleteError] = useState("");
+  const [deleteBusy, setDeleteBusy] = useState(false);
 
   const userEmail = session?.user?.email || "";
   const userId = session?.user?.id || "";
@@ -518,6 +525,42 @@ export default function Dashboard() {
             </button>
           </div>
         </div>
+
+        {/* Non-blocking email verification prompt for unverified newly created accounts */}
+        {session?.user?.emailVerified === false && (
+          <div
+            role="status"
+            className="bg-amber-50 border border-amber-200 text-amber-900 px-5 py-3.5 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          >
+            <div className="text-sm">
+              <span className="font-semibold">Verify your email address:</span>{' '}
+              <span>{resendVerifyMsg || 'Please verify your email to protect account recovery and notifications.'}</span>
+            </div>
+            <button
+              type="button"
+              disabled={resendVerifyBusy}
+              onClick={async () => {
+                setResendVerifyBusy(true);
+                try {
+                  const res = await fetch('/api/auth/verify-email', {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ email: session.user.email }),
+                  });
+                  const data = await res.json().catch(() => ({}));
+                  setResendVerifyMsg(data.message || 'Verification link sent!');
+                } catch {
+                  setResendVerifyMsg('Unable to send verification link right now.');
+                } finally {
+                  setResendVerifyBusy(false);
+                }
+              }}
+              className="shrink-0 px-4 py-2 rounded-lg bg-amber-600 text-white text-xs font-semibold hover:bg-amber-700 disabled:opacity-60 transition"
+            >
+              {resendVerifyBusy ? 'Sending...' : 'Resend Verification Email'}
+            </button>
+          </div>
+        )}
 
         {/* SESSION / PARTIAL LOAD / ROLE SYNC NOTICES */}
         {sessionError && (
@@ -968,8 +1011,122 @@ export default function Dashboard() {
             </div>
           )}
 
+          {/* ACCOUNT SETTINGS & SELF-SERVICE DELETION */}
+          {session?.user?.role !== 'admin' && (
+            <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <h2 className="text-base font-bold text-gray-900">Account Settings</h2>
+                <p className="text-xs text-gray-500 mt-1">
+                  Permanently remove your TeachingCommunity login and personal profile records.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setDeleteConfirmText('');
+                  setDeletePassword('');
+                  setDeleteError('');
+                  setShowDeleteModal(true);
+                }}
+                className="px-4 py-2 rounded-xl border border-red-200 bg-red-50 text-red-700 text-xs font-semibold hover:bg-red-100 transition shrink-0"
+              >
+                Delete My Account
+              </button>
+            </div>
+          )}
+
         </div>
       </div>
+
+      {showDeleteModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-account-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+        >
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-xl border border-gray-100">
+            <h3 id="delete-account-title" className="text-lg font-bold text-gray-900">
+              Delete Account Permanently
+            </h3>
+            <p className="text-sm text-gray-600">
+              This will permanently remove your login account and personal profile records. Type <strong>DELETE</strong> to confirm.
+            </p>
+            {deleteError && (
+              <div role="alert" className="bg-red-50 border border-red-200 text-red-700 px-3 py-2 rounded-lg text-xs">
+                {deleteError}
+              </div>
+            )}
+            <div className="space-y-3">
+              <div>
+                <label htmlFor="delete-confirm-input" className="block text-xs font-semibold text-gray-700 mb-1">
+                  Confirmation (type DELETE)
+                </label>
+                <input
+                  id="delete-confirm-input"
+                  type="text"
+                  value={deleteConfirmText}
+                  onChange={(e) => setDeleteConfirmText(e.target.value)}
+                  placeholder="DELETE"
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
+                />
+              </div>
+              <div>
+                <label htmlFor="delete-password-input" className="block text-xs font-semibold text-gray-700 mb-1">
+                  Current Password (leave blank if Google-only sign-in)
+                </label>
+                <input
+                  id="delete-password-input"
+                  type="password"
+                  value={deletePassword}
+                  onChange={(e) => setDeletePassword(e.target.value)}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowDeleteModal(false)}
+                className="px-4 py-2 rounded-lg border border-gray-300 text-sm font-medium text-gray-700 hover:bg-gray-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deleteBusy}
+                onClick={async () => {
+                  setDeleteBusy(true);
+                  setDeleteError('');
+                  try {
+                    const res = await fetch('/api/user/account', {
+                      method: 'DELETE',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({
+                        confirmText: deleteConfirmText,
+                        password: deletePassword,
+                      }),
+                    });
+                    const data = await res.json().catch(() => ({}));
+                    if (!res.ok) {
+                      setDeleteError(data.error || 'Failed to delete account');
+                      setDeleteBusy(false);
+                      return;
+                    }
+                    await signOut({ callbackUrl: '/' });
+                  } catch {
+                    setDeleteError('Network error while deleting account.');
+                    setDeleteBusy(false);
+                  }
+                }}
+                className="px-4 py-2 rounded-lg bg-red-600 text-white text-sm font-semibold hover:bg-red-700 disabled:opacity-60"
+              >
+                {deleteBusy ? 'Deleting...' : 'Confirm Delete'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
