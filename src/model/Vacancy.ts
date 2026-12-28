@@ -139,6 +139,8 @@ const VacancySchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+VacancySchema.index({ isApproved: 1, vacancyCategory: 1, createdAt: -1 });
+
 // ⚠️ Accessing the existing model to checks for paths might be needed for hot-reload support
 if (mongoose.models.Vacancy && !mongoose.models.Vacancy.schema.paths['selectionProcess']) {
   mongoose.models.Vacancy.schema.add({

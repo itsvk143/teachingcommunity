@@ -10,7 +10,8 @@ import {
   upgradeUserRoleSafely,
 } from '@/lib/security';
 import { getViewerAccess, sanitizeSchoolRecord } from '@/lib/privacy';
-import { isValidImageInput, normalizeImageUrl } from '@/lib/imageUtils';
+import { validateAndNormalizeImageFields } from '@/lib/imageUtils';
+import { buildSchoolDirectoryQuery } from '@/lib/directoryQueries';
 
 const SCHOOL_CREATE_ALLOWED_FIELDS = [
   'name',
@@ -132,9 +133,8 @@ export async function GET(req: Request) {
     const viewer = await getViewerAccess();
     const { searchParams } = new URL(req.url);
     const email = searchParams.get('email');
-    const city = searchParams.get('city');
 
-    const query: Record<string, unknown> = {};
+    let query: Record<string, unknown> = {};
 
     if (email) {
       const normalizedEmail = email.trim().toLowerCase();
@@ -142,18 +142,21 @@ export async function GET(req: Request) {
         return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
       }
       query.email = { $regex: new RegExp(`^${escapeRegex(normalizedEmail, 254)}$`, 'i') };
-    } else if (!viewer.isAdmin) {
-      query.is_approved = { $ne: false };
+    } else {
+      query = buildSchoolDirectoryQuery(searchParams, viewer.isAdmin).query;
     }
 
-    if (city) {
-      query.city = { $regex: new RegExp(`^${escapeRegex(city, 100)}$`, 'i') };
-    }
+    const { page, limit, skip } = parsePagination(searchParams, 9, 100);
+    const schoolQuery = School.find(query).sort({ createdAt: -1 }).skip(skip).limit(limit);
 
-    const { page, limit, skip } = parsePagination(searchParams);
+    if (!viewer.isAuthenticated && !email) {
+      schoolQuery.select(
+        '_id slug unique_id name tagline school_type board medium category school_code address_line1 city state logo_url contact_visibility is_approved createdAt'
+      );
+    }
 
     const [schools, total] = await Promise.all([
-      School.find(query).sort({ createdAt: -1 }).skip(skip).limit(limit).lean(),
+      schoolQuery.lean(),
       School.countDocuments(query),
     ]);
 
@@ -162,7 +165,8 @@ export async function GET(req: Request) {
       pagination: {
         total,
         page,
-        pages: Math.ceil(total / limit),
+        limit,
+        pages: Math.max(1, Math.ceil(total / limit)),
       },
     });
   } catch {
@@ -190,14 +194,14 @@ export async function POST(req: Request) {
       SCHOOL_CREATE_ALLOWED_FIELDS
     );
 
-    if (safeData.logo_url !== undefined && !isValidImageInput(safeData.logo_url)) {
-      return NextResponse.json({ error: 'Invalid logo_url format' }, { status: 400 });
+    const imageValidation = validateAndNormalizeImageFields(
+      safeData,
+      ['logo_url', 'cover_image_url', 'principal_photo_url'],
+      ['gallery_images']
+    );
+    if (!imageValidation.ok) {
+      return NextResponse.json({ error: imageValidation.error }, { status: 400 });
     }
-    if (safeData.cover_image_url !== undefined && !isValidImageInput(safeData.cover_image_url)) {
-      return NextResponse.json({ error: 'Invalid cover_image_url format' }, { status: 400 });
-    }
-    if (safeData.logo_url) safeData.logo_url = normalizeImageUrl(safeData.logo_url) || '';
-    if (safeData.cover_image_url) safeData.cover_image_url = normalizeImageUrl(safeData.cover_image_url) || '';
 
     safeData.slug =
       slugify(String(safeData.name), { lower: true, strict: true }) + '-' + Date.now();

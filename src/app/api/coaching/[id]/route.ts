@@ -5,7 +5,7 @@ import Coaching from '@/model/Coaching';
 import slugify from 'slugify';
 import { isOwnerOrAdmin, pickAllowedFields, requireAuth } from '@/lib/security';
 import { getViewerAccess, isRecordOwner, sanitizeCoachingRecord } from '@/lib/privacy';
-import { isValidImageInput, normalizeImageUrl } from '@/lib/imageUtils';
+import { validateAndNormalizeImageFields } from '@/lib/imageUtils';
 
 const COACHING_ALLOWED_FIELDS = [
   'name',
@@ -159,14 +159,14 @@ export async function PUT(
 
     const safeUpdate = pickAllowedFields<Record<string, unknown>>(body, allowedFields);
 
-    if (safeUpdate.logo_url !== undefined && !isValidImageInput(safeUpdate.logo_url)) {
-      return NextResponse.json({ error: 'Invalid logo_url format' }, { status: 400 });
+    const imageValidation = validateAndNormalizeImageFields(
+      safeUpdate,
+      ['logo_url', 'cover_image_url'],
+      ['gallery_images']
+    );
+    if (!imageValidation.ok) {
+      return NextResponse.json({ error: imageValidation.error }, { status: 400 });
     }
-    if (safeUpdate.cover_image_url !== undefined && !isValidImageInput(safeUpdate.cover_image_url)) {
-      return NextResponse.json({ error: 'Invalid cover_image_url format' }, { status: 400 });
-    }
-    if (safeUpdate.logo_url) safeUpdate.logo_url = normalizeImageUrl(safeUpdate.logo_url) || '';
-    if (safeUpdate.cover_image_url) safeUpdate.cover_image_url = normalizeImageUrl(safeUpdate.cover_image_url) || '';
 
     if (typeof safeUpdate.name === 'string' && safeUpdate.name && safeUpdate.name !== coaching.name) {
       safeUpdate.slug = slugify(safeUpdate.name, { lower: true, strict: true });

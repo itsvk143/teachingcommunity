@@ -197,7 +197,6 @@ const TeacherSchema = new mongoose.Schema(
     sequence: {
       type: Number,
       default: 0,
-      index: true,
     },
 
     unique_id: {
@@ -209,6 +208,9 @@ const TeacherSchema = new mongoose.Schema(
     timestamps: true,
   }
 );
+
+// Supports directory default pagination sort ({ sequence: 1, createdAt: 1 }) and max-sequence lookup on M0
+TeacherSchema.index({ sequence: 1, createdAt: 1 });
 
 TeacherSchema.pre('save', async function (next) {
   if (!this.unique_id) {

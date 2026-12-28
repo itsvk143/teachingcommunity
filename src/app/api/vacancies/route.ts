@@ -16,6 +16,7 @@ import {
   requireAuth,
 } from '@/lib/security';
 import { checkSharedRateLimitWithMeta, getRequestClientIp } from '@/lib/rateLimit';
+import { buildVacancyDirectoryQuery } from '@/lib/directoryQueries';
 
 const VACANCY_CREATE_ALLOWED_FIELDS = [
   'jobTitle',
@@ -48,12 +49,14 @@ export async function GET(req: Request) {
 
     const { searchParams } = new URL(req.url);
     const postedBy = searchParams.get('postedBy');
+    const isPaginated = searchParams.get('paginated') === '1';
 
-    const query: { isApproved?: { $ne: boolean } | boolean; postedBy?: string | null } = {
-      isApproved: { $ne: false },
-    };
+    let query: Record<string, unknown>;
     if (postedBy) {
-      query.postedBy = postedBy;
+      query = {
+        isApproved: { $ne: false },
+        postedBy,
+      };
       const sessionUser = await getSessionUser();
       const canViewUnapproved =
         sessionUser &&
@@ -61,15 +64,35 @@ export async function GET(req: Request) {
       if (canViewUnapproved) {
         delete query.isApproved;
       }
+    } else if (isPaginated) {
+      query = buildVacancyDirectoryQuery(searchParams, false).query;
+    } else {
+      query = { isApproved: { $ne: false } };
     }
 
-    const { limit, skip } = parsePagination(searchParams, 200, 200);
-    const vacancies = await Vacancy.find(query)
-      .populate({ path: 'postedBy', model: User, select: 'name' })
-      .sort({ createdAt: -1 })
-      .skip(skip)
-      .limit(limit)
-      .lean();
+    const { page, limit, skip } = parsePagination(
+      searchParams,
+      isPaginated ? 9 : 200,
+      200
+    );
+
+    const [vacancies, total] = await Promise.all([
+      Vacancy.find(query)
+        .populate({ path: 'postedBy', model: User, select: 'name' })
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .lean(),
+      isPaginated ? Vacancy.countDocuments(query) : Promise.resolve(0),
+    ]);
+
+    if (isPaginated) {
+      const pages = Math.max(1, Math.ceil(total / limit));
+      return NextResponse.json({
+        vacancies,
+        pagination: { total, page, limit, pages },
+      });
+    }
 
     return NextResponse.json(vacancies);
   } catch {

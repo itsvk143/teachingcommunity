@@ -5,10 +5,10 @@ import dbConnect from '@/lib/dbConnect';
 import Application from '@/model/Application';
 import Vacancy from '@/model/Vacancy';
 import { authOptions } from '@/lib/auth';
-import { requireAuth } from '@/lib/security';
+import { parsePagination, requireAuth } from '@/lib/security';
 import { checkSharedRateLimitWithMeta, getRequestClientIp } from '@/lib/rateLimit';
 
-export async function GET() {
+export async function GET(req: Request) {
     try {
         const session = await getServerSession(authOptions as AuthOptions);
         const user = session?.user as { id: string; email: string; role: string } | undefined;
@@ -26,12 +26,36 @@ export async function GET() {
             return NextResponse.json([]);
         }
 
-        const applications = await Application.find({ userId: user.id })
-            .populate('vacancyId')
-            .sort({ createdAt: -1 })
-            .lean();
+        const { searchParams } = new URL(req.url);
+        const { page, limit, skip } = parsePagination(searchParams, 50, 100);
+        const filter = { userId: user.id };
 
-        return NextResponse.json(applications);
+        const [applications, total] = await Promise.all([
+            Application.find(filter)
+                .populate('vacancyId')
+                .sort({ createdAt: -1 })
+                .skip(skip)
+                .limit(limit)
+                .lean(),
+            Application.countDocuments(filter),
+        ]);
+
+        const pages = Math.max(1, Math.ceil(total / limit));
+        if (searchParams.get('paginated') === '1') {
+            return NextResponse.json({
+                applications,
+                pagination: { total, page, limit, pages },
+            });
+        }
+
+        return NextResponse.json(applications, {
+            headers: {
+                'X-Total-Count': String(total),
+                'X-Page': String(page),
+                'X-Total-Pages': String(pages),
+                'X-Limit': String(limit),
+            },
+        });
     } catch (error) {
         console.error('Error fetching applications:', error);
         return NextResponse.json(

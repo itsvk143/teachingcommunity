@@ -4,7 +4,7 @@ import dbConnect from '@/lib/dbConnect';
 import Consultant from '@/model/Consultant';
 import { isOwnerOrAdmin, pickAllowedFields, requireAuth } from '@/lib/security';
 import { getViewerAccess, isRecordOwner, sanitizeConsultantRecord } from '@/lib/privacy';
-import { isValidImageInput, normalizeImageUrl } from '@/lib/imageUtils';
+import { validateAndNormalizeImageFields } from '@/lib/imageUtils';
 
 const CONSULTANT_ALLOWED_FIELDS = [
   'name',
@@ -105,10 +105,10 @@ export async function PUT(
 
     const safeUpdate = pickAllowedFields<Record<string, unknown>>(body, allowedFields);
 
-    if (safeUpdate.logo_url !== undefined && !isValidImageInput(safeUpdate.logo_url)) {
-      return NextResponse.json({ error: 'Invalid logo_url format' }, { status: 400 });
+    const imageValidation = validateAndNormalizeImageFields(safeUpdate, ['logo_url']);
+    if (!imageValidation.ok) {
+      return NextResponse.json({ error: imageValidation.error }, { status: 400 });
     }
-    if (safeUpdate.logo_url) safeUpdate.logo_url = normalizeImageUrl(safeUpdate.logo_url) || '';
 
     const updatedConsultant = await Consultant.findByIdAndUpdate(
       id,

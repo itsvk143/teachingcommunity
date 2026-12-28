@@ -13,7 +13,8 @@ import {
   sanitizeTeacherDetail,
   sanitizeTeacherListItem,
 } from '@/lib/privacy';
-import { isValidImageInput, normalizeImageUrl } from '@/lib/imageUtils';
+import { validateAndNormalizeImageFields } from '@/lib/imageUtils';
+import { buildTeacherDirectoryQuery } from '@/lib/directoryQueries';
 import { normalizeLanguagesInput } from '@/utils/locations';
 import { validateTeacherSupplementalFields, validateWorkHistory } from '@/lib/teacherProfileUtils';
 import { checkSharedRateLimitWithMeta, getRequestClientIp } from '@/lib/rateLimit';
@@ -84,16 +85,24 @@ export async function GET(req: Request) {
         return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
       }
       filter = { email: { $regex: new RegExp(`^${escapeRegex(normalizedEmail, 254)}$`, 'i') } };
+    } else {
+      filter = buildTeacherDirectoryQuery(searchParams).query;
     }
 
-    const { page, limit, skip } = parsePagination(searchParams);
+    const { page, limit, skip } = parsePagination(searchParams, 20, 100);
+    const teacherQuery = Teacher.find(filter)
+      .sort({ sequence: 1, createdAt: 1 })
+      .skip(skip)
+      .limit(limit);
+
+    if (!viewer.isAuthenticated) {
+      teacherQuery.select(
+        '_id unique_id slug name designation subject categories category experience country city state exams photoUrl currentInstitute currentlyWorkingIn languages isVerified sequence contactVisibility'
+      );
+    }
 
     const [teachers, total] = await Promise.all([
-      Teacher.find(filter)
-        .sort({ sequence: 1, createdAt: 1 })
-        .skip(skip)
-        .limit(limit)
-        .lean(),
+      teacherQuery.lean(),
       Teacher.countDocuments(filter),
     ]);
 
@@ -106,7 +115,8 @@ export async function GET(req: Request) {
       pagination: {
         total,
         page,
-        pages: Math.ceil(total / limit),
+        limit,
+        pages: Math.max(1, Math.ceil(total / limit)),
       },
     });
   } catch (error) {
@@ -144,11 +154,9 @@ export async function POST(req: Request) {
       TEACHER_CREATE_ALLOWED_FIELDS
     );
 
-    if (safeData.photoUrl !== undefined && !isValidImageInput(safeData.photoUrl)) {
-      return NextResponse.json({ error: 'Invalid photoUrl format' }, { status: 400 });
-    }
-    if (safeData.photoUrl) {
-      safeData.photoUrl = normalizeImageUrl(safeData.photoUrl) || '';
+    const imageValidation = validateAndNormalizeImageFields(safeData, ['photoUrl']);
+    if (!imageValidation.ok) {
+      return NextResponse.json({ error: imageValidation.error }, { status: 400 });
     }
 
     const country = typeof safeData.country === 'string' ? safeData.country.trim().slice(0, 100) : '';

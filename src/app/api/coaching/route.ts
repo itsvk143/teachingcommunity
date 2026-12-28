@@ -5,12 +5,14 @@ import Coaching from '@/model/Coaching';
 import slugify from 'slugify';
 import {
   escapeRegex,
+  parsePagination,
   pickAllowedFields,
   requireAuth,
   upgradeUserRoleSafely,
 } from '@/lib/security';
 import { getViewerAccess, sanitizeCoachingRecord } from '@/lib/privacy';
-import { isValidImageInput, normalizeImageUrl } from '@/lib/imageUtils';
+import { validateAndNormalizeImageFields } from '@/lib/imageUtils';
+import { buildCoachingDirectoryQuery } from '@/lib/directoryQueries';
 
 const COACHING_CREATE_ALLOWED_FIELDS = [
   'name',
@@ -112,15 +114,37 @@ export async function GET(req: Request) {
       criteria.push({ owner_user_id: ownerId });
     }
 
-    const query: Record<string, unknown> =
-      criteria.length > 0
-        ? { $or: criteria }
-        : viewer.isAdmin
-          ? {}
-          : { is_approved: { $ne: false } };
+    let query: Record<string, unknown>;
+    if (criteria.length > 0) {
+      query = { $or: criteria };
+    } else {
+      query = buildCoachingDirectoryQuery(searchParams, viewer.isAdmin).query;
+    }
 
-    const coachings = await Coaching.find(query).sort({ createdAt: -1 }).lean();
-    return NextResponse.json(coachings.map((c) => sanitizeCoachingRecord(c, viewer)));
+    const { page, limit, skip } = parsePagination(searchParams, 20, 200);
+    const [coachings, total] = await Promise.all([
+      Coaching.find(query).sort({ createdAt: -1 }).skip(skip).limit(limit).lean(),
+      Coaching.countDocuments(query),
+    ]);
+
+    const safeCoachings = coachings.map((c) => sanitizeCoachingRecord(c, viewer));
+    const pages = Math.max(1, Math.ceil(total / limit));
+
+    if (searchParams.get('paginated') === '1') {
+      return NextResponse.json({
+        coachings: safeCoachings,
+        pagination: { total, page, limit, pages },
+      });
+    }
+
+    return NextResponse.json(safeCoachings, {
+      headers: {
+        'X-Total-Count': String(total),
+        'X-Page': String(page),
+        'X-Total-Pages': String(pages),
+        'X-Limit': String(limit),
+      },
+    });
   } catch {
     return NextResponse.json({ error: 'Failed to fetch coachings' }, { status: 500 });
   }
@@ -146,14 +170,14 @@ export async function POST(req: Request) {
       COACHING_CREATE_ALLOWED_FIELDS
     );
 
-    if (safeData.logo_url !== undefined && !isValidImageInput(safeData.logo_url)) {
-      return NextResponse.json({ error: 'Invalid logo_url format' }, { status: 400 });
+    const imageValidation = validateAndNormalizeImageFields(
+      safeData,
+      ['logo_url', 'cover_image_url'],
+      ['gallery_images']
+    );
+    if (!imageValidation.ok) {
+      return NextResponse.json({ error: imageValidation.error }, { status: 400 });
     }
-    if (safeData.cover_image_url !== undefined && !isValidImageInput(safeData.cover_image_url)) {
-      return NextResponse.json({ error: 'Invalid cover_image_url format' }, { status: 400 });
-    }
-    if (safeData.logo_url) safeData.logo_url = normalizeImageUrl(safeData.logo_url) || '';
-    if (safeData.cover_image_url) safeData.cover_image_url = normalizeImageUrl(safeData.cover_image_url) || '';
 
     if (!safeData.phone_primary && typeof body.phone === 'string') {
       safeData.phone_primary = body.phone;

@@ -1,97 +1,57 @@
 'use client';
 
-import { useState, useEffect, useDeferredValue } from 'react';
 import Link from 'next/link';
 import { Search, MapPin, School, Filter, X, BookOpen, GraduationCap } from 'lucide-react';
 import { STATE_OPTIONS, CITIES_BY_STATE } from '@/utils/indianCities';
 import { normalizeImageUrl } from '@/lib/imageUtils';
+import { useServerDirectory } from '@/hooks/useServerDirectory';
 
 // Constants locally defined or could be imported if centralized
 const BOARD_OPTIONS = ["CBSE", "ICSE", "State Board", "IB", "IGCSE", "Cambridge"];
 const MEDIUM_OPTIONS = ["English", "Hindi", "Regional"];
-const SCHOOL_TYPES = ["Co-ed", "Boys", "Girls"];
 
-export default function SchoolsClient({ initialSchools }) {
-  const [schools, setSchools] = useState(initialSchools || []);
-  const [filtered, setFiltered] = useState(initialSchools || []);
-  const [loading, setLoading] = useState(false);
+const DEFAULT_FILTERS = {
+  name: '',
+  state: '',
+  city: '',
+  board: '',
+  medium: ''
+};
 
-  // Filter States
-  const [filters, setFilters] = useState({
-    name: '',
-    state: '',
-    city: '',
-    board: '',
-    medium: ''
+const ITEMS_PER_PAGE = 9;
+
+export default function SchoolsClient({
+  initialSchools = [],
+  initialPagination = null,
+  initialFilters = null,
+}) {
+  const {
+    items: paginatedSchools,
+    total: totalResults,
+    totalPages,
+    currentPage,
+    filters,
+    isLoading: loading,
+    applyFilters,
+    clearFilters,
+    navigateToPage,
+  } = useServerDirectory({
+    endpoint: '/api/schools',
+    responseKey: 'schools',
+    itemsPerPage: ITEMS_PER_PAGE,
+    initialItems: initialSchools,
+    initialPagination,
+    initialFilters: initialFilters || DEFAULT_FILTERS,
+    defaultFilters: DEFAULT_FILTERS,
   });
-  const deferredFilters = useDeferredValue(filters);
-
-  const [currentPage, setCurrentPage] = useState(1);
-  const ITEMS_PER_PAGE = 9;
-
-  // Reset page when filters change
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [deferredFilters]);
-
-  // Filtering Logic
-  useEffect(() => {
-    let result = schools;
-
-    // 1. Name Search
-    if (deferredFilters.name) {
-      const lowerName = deferredFilters.name.toLowerCase();
-      result = result.filter(s =>
-        (s.name?.toLowerCase().includes(lowerName)) ||
-        (s.school_code?.toLowerCase().includes(lowerName))
-      );
-    }
-
-    // 2. State Filter
-    if (deferredFilters.state) {
-      result = result.filter(s => s.state === deferredFilters.state);
-    }
-
-    // 3. City Filter
-    if (deferredFilters.city) {
-      result = result.filter(s =>
-        s.city === deferredFilters.city || s.address_line1?.includes(deferredFilters.city)
-      );
-    }
-
-    // 4. Board Filter (Array check)
-    if (deferredFilters.board) {
-      result = result.filter(s =>
-        Array.isArray(s.board)
-          ? s.board.includes(deferredFilters.board)
-          : s.board === deferredFilters.board
-      );
-    }
-
-    // 5. Medium Filter (Array check)
-    if (deferredFilters.medium) {
-      result = result.filter(s =>
-        Array.isArray(s.medium)
-          ? s.medium.includes(deferredFilters.medium)
-          : s.medium === deferredFilters.medium
-      );
-    }
-
-    setFiltered(result);
-  }, [deferredFilters, schools]);
 
   // Handlers
   const handleFilterChange = (e) => {
     const { name, value } = e.target;
-    setFilters(prev => {
-      // If state changes, reset city
+    applyFilters((prev) => {
       if (name === 'state') return { ...prev, state: value, city: '' };
       return { ...prev, [name]: value };
-    });
-  };
-
-  const clearFilters = () => {
-    setFilters({ name: '', state: '', city: '', board: '', medium: '' });
+    }, { debounce: name === 'name' });
   };
 
   return (
@@ -119,7 +79,7 @@ export default function SchoolsClient({ initialSchools }) {
               <Filter className="w-4 h-4 text-red-500" /> Filters
             </h2>
             {(filters.name || filters.state || filters.city || filters.board || filters.medium) && (
-              <button onClick={clearFilters} className="text-sm text-red-500 hover:underline flex items-center gap-1">
+              <button onClick={() => clearFilters()} className="text-sm text-red-500 hover:underline flex items-center gap-1">
                 <X className="w-3 h-3" /> Clear All
               </button>
             )}
@@ -204,7 +164,7 @@ export default function SchoolsClient({ initialSchools }) {
             <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-red-600 mx-auto"></div>
             <p className="mt-4 text-gray-500">Loading schools...</p>
           </div>
-        ) : filtered.length === 0 ? (
+        ) : totalResults === 0 || paginatedSchools.length === 0 ? (
           <div className="text-center py-20 bg-white rounded-xl shadow-sm border border-gray-100">
             <div className="w-16 h-16 bg-red-50 rounded-full flex items-center justify-center mx-auto mb-4">
               <School className="w-8 h-8 text-red-400" />
@@ -212,7 +172,7 @@ export default function SchoolsClient({ initialSchools }) {
             <p className="text-gray-900 font-bold text-lg">No schools found.</p>
             <p className="text-gray-500 mt-1">Try adjusting your filters.</p>
             <button
-              onClick={clearFilters}
+              onClick={() => clearFilters()}
               className="mt-4 text-red-600 font-medium hover:underline"
             >
               Clear all filters
@@ -221,7 +181,7 @@ export default function SchoolsClient({ initialSchools }) {
         ) : (
           <>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {filtered.slice((currentPage - 1) * ITEMS_PER_PAGE, currentPage * ITEMS_PER_PAGE).map((school) => (
+              {paginatedSchools.map((school) => (
                 <div key={school._id} className="bg-white rounded-xl shadow-sm border border-gray-100 p-6 hover:shadow-lg transition-all duration-300 group h-full flex flex-col relative">
                   {/* School Type Badge */}
                   {school.school_type && (
@@ -289,21 +249,21 @@ export default function SchoolsClient({ initialSchools }) {
             </div>
 
             {/* Pagination Controls */}
-            {filtered.length > ITEMS_PER_PAGE && (
+            {totalPages > 1 && (
               <div className="flex justify-center items-center gap-4 mt-8 bg-white px-6 py-4 rounded-xl shadow-sm border border-gray-100 max-w-md mx-auto">
                 <button
-                  onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+                  onClick={() => navigateToPage(currentPage - 1)}
                   disabled={currentPage === 1}
                   className="px-4 py-2 font-medium bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 disabled:opacity-50 transition-colors"
                 >
                   Previous
                 </button>
                 <span className="font-semibold text-gray-700">
-                  Page {currentPage} of {Math.ceil(filtered.length / ITEMS_PER_PAGE)}
+                  Page {currentPage} of {totalPages}
                 </span>
                 <button
-                  onClick={() => setCurrentPage(p => Math.min(Math.ceil(filtered.length / ITEMS_PER_PAGE), p + 1))}
-                  disabled={currentPage === Math.ceil(filtered.length / ITEMS_PER_PAGE)}
+                  onClick={() => navigateToPage(currentPage + 1)}
+                  disabled={currentPage === totalPages}
                   className="px-4 py-2 font-medium bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 disabled:opacity-50 transition-colors"
                 >
                   Next

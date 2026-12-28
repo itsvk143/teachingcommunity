@@ -14,7 +14,8 @@ import {
   sanitizeNonTeacherDetail,
   sanitizeNonTeacherListItem,
 } from '@/lib/privacy';
-import { isValidImageInput, normalizeImageUrl } from '@/lib/imageUtils';
+import { validateAndNormalizeImageFields } from '@/lib/imageUtils';
+import { buildNonTeacherDirectoryQuery } from '@/lib/directoryQueries';
 
 const NON_TEACHER_CREATE_ALLOWED_FIELDS = [
   'name',
@@ -74,12 +75,24 @@ export async function GET(req: Request) {
         return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
       }
       query = { email: { $regex: new RegExp(`^${escapeRegex(normalizedEmail, 254)}$`, 'i') } };
+    } else {
+      query = buildNonTeacherDirectoryQuery(searchParams).query;
     }
 
-    const { page, limit, skip } = parsePagination(searchParams);
+    const { page, limit, skip } = parsePagination(searchParams, 20, 100);
+    const staffQuery = NonTeacher.find(query)
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limit);
+
+    if (!viewer.isAuthenticated) {
+      staffQuery.select(
+        '_id unique_id slug name jobRole categories category experience city state country photoUrl currentInstitute contactVisibility'
+      );
+    }
 
     const [staff, total] = await Promise.all([
-      NonTeacher.find(query).sort({ createdAt: -1 }).skip(skip).limit(limit).lean(),
+      staffQuery.lean(),
       NonTeacher.countDocuments(query),
     ]);
 
@@ -92,7 +105,8 @@ export async function GET(req: Request) {
       pagination: {
         total,
         page,
-        pages: Math.ceil(total / limit),
+        limit,
+        pages: Math.max(1, Math.ceil(total / limit)),
       },
     });
   } catch (err) {
@@ -117,11 +131,9 @@ export async function POST(req: Request) {
       NON_TEACHER_CREATE_ALLOWED_FIELDS
     );
 
-    if (safeData.photoUrl !== undefined && !isValidImageInput(safeData.photoUrl)) {
-      return NextResponse.json({ error: 'Invalid photoUrl format' }, { status: 400 });
-    }
-    if (safeData.photoUrl) {
-      safeData.photoUrl = normalizeImageUrl(safeData.photoUrl) || '';
+    const imageValidation = validateAndNormalizeImageFields(safeData, ['photoUrl']);
+    if (!imageValidation.ok) {
+      return NextResponse.json({ error: imageValidation.error }, { status: 400 });
     }
 
     const rawName = typeof safeData.name === 'string' ? safeData.name.trim() : '';

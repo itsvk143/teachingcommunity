@@ -279,6 +279,8 @@ const SchoolSchema = new mongoose.Schema(
   }
 );
 
+SchoolSchema.index({ is_approved: 1, createdAt: -1 });
+
 SchoolSchema.pre('save', async function (next) {
   if (!this.unique_id) {
     try {
