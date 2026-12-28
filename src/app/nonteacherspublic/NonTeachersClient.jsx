@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { STATE_OPTIONS } from '@/utils/indianCities';
 import { useServerDirectory } from '@/hooks/useServerDirectory';
+import PaginationBar from '@/components/ui/PaginationBar';
 
 const JOB_ROLE_OPTIONS = [
   'MANAGEMENT',
@@ -47,12 +48,17 @@ export default function NonTeachersClient({
     total: totalResults,
     totalPages,
     currentPage,
+    pageInput,
+    setPageInput,
+    pageError,
+    setPageError,
     filters,
     isLoading,
     error,
     applyFilters,
     clearFilters,
     navigateToPage,
+    handleGoToPageSubmit,
   } = useServerDirectory({
     endpoint: '/api/non-teachers',
     responseKey: 'staff',
@@ -299,31 +305,22 @@ export default function NonTeachersClient({
                 </div>
 
                 {/* Pagination UI */}
-                {totalPages > 1 && (
-                  <div className="px-6 py-4 flex items-center justify-between border-t border-gray-200 bg-gray-50/50">
-                    <div className="text-sm text-gray-500">
-                      Showing <span className="font-medium">{(currentPage - 1) * ITEMS_PER_PAGE + 1}</span> to <span className="font-medium">{Math.min(currentPage * ITEMS_PER_PAGE, totalResults)}</span> of <span className="font-medium">{totalResults}</span> results
-                    </div>
-                    <div className="flex gap-2">
-                      <button
-                        type="button"
-                        onClick={() => navigateToPage(currentPage - 1)}
-                        disabled={currentPage === 1}
-                        className="px-3 py-1.5 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                      >
-                        Previous
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => navigateToPage(currentPage + 1)}
-                        disabled={currentPage === totalPages}
-                        className="px-3 py-1.5 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                      >
-                        Next
-                      </button>
-                    </div>
-                  </div>
-                )}
+                <PaginationBar
+                  currentPage={currentPage}
+                  totalPages={totalPages}
+                  totalResults={totalResults}
+                  itemsPerPage={ITEMS_PER_PAGE}
+                  onNavigate={navigateToPage}
+                  pageInput={pageInput}
+                  onPageInputChange={(val) => {
+                    setPageInput(val);
+                    if (pageError) setPageError('');
+                  }}
+                  onGoToPageSubmit={handleGoToPageSubmit}
+                  pageError={pageError}
+                  inputId="nonteacher-directory-page-input"
+                  ariaLabel="Non-Teaching Staff Directory Pagination"
+                />
               </div>
             ) : (
               /* EMPTY STATE */

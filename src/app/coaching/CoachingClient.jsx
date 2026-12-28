@@ -8,6 +8,7 @@ import { COACHING_CATEGORIES } from '@/utils/coachingCategories';
 import { STATE_OPTIONS, CITIES_BY_STATE } from '@/utils/indianCities';
 import { normalizeImageUrl } from '@/lib/imageUtils';
 import { useServerDirectory } from '@/hooks/useServerDirectory';
+import PaginationBar from '@/components/ui/PaginationBar';
 
 // Extract Unique Exams and Courses for Filters
 const ALL_EXAMS = Array.from(new Set(
@@ -43,11 +44,16 @@ export default function CoachingClient({
     total: totalResults,
     totalPages,
     currentPage,
+    pageInput,
+    setPageInput,
+    pageError,
+    setPageError,
     filters,
     isLoading: loading,
     applyFilters,
     clearFilters,
     navigateToPage,
+    handleGoToPageSubmit,
   } = useServerDirectory({
     endpoint: '/api/coaching',
     responseKey: 'coachings',
@@ -306,35 +312,22 @@ export default function CoachingClient({
               </div>
 
               {/* Pagination UI */}
-              {totalPages > 1 && (
-                <div className="flex items-center justify-between px-4 py-3 bg-white border border-gray-100 rounded-2xl shadow-sm sm:px-6">
-                  <div className="hidden sm:flex-1 sm:flex sm:items-center sm:justify-between">
-                    <div>
-                      <p className="text-sm text-gray-700">
-                        Showing <span className="font-medium">{(currentPage - 1) * ITEMS_PER_PAGE + 1}</span> to <span className="font-medium">{Math.min(currentPage * ITEMS_PER_PAGE, totalResults)}</span> of <span className="font-medium">{totalResults}</span> results
-                      </p>
-                    </div>
-                    <div>
-                      <nav className="relative z-0 inline-flex rounded-md shadow-sm space-x-2" aria-label="Pagination">
-                        <button
-                          onClick={() => navigateToPage(currentPage - 1)}
-                          disabled={currentPage === 1}
-                          className="relative inline-flex items-center px-4 py-2 border border-gray-300 bg-white text-sm font-medium text-gray-500 hover:bg-gray-50 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                        >
-                          Previous
-                        </button>
-                        <button
-                          onClick={() => navigateToPage(currentPage + 1)}
-                          disabled={currentPage === totalPages}
-                          className="relative inline-flex items-center px-4 py-2 border border-gray-300 bg-white text-sm font-medium text-gray-500 hover:bg-gray-50 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                        >
-                          Next
-                        </button>
-                      </nav>
-                    </div>
-                  </div>
-                </div>
-              )}
+              <PaginationBar
+                currentPage={currentPage}
+                totalPages={totalPages}
+                totalResults={totalResults}
+                itemsPerPage={ITEMS_PER_PAGE}
+                onNavigate={navigateToPage}
+                pageInput={pageInput}
+                onPageInputChange={(val) => {
+                  setPageInput(val);
+                  if (pageError) setPageError('');
+                }}
+                onGoToPageSubmit={handleGoToPageSubmit}
+                pageError={pageError}
+                inputId="coaching-directory-page-input"
+                ariaLabel="Coaching Directory Pagination"
+              />
             </div>
           );
         })()}

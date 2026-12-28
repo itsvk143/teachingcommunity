@@ -6,6 +6,9 @@ import dbConnect from '@/lib/dbConnect';
 import Vacancy from '@/model/Vacancy';
 import User from '@/model/User';
 import { getViewerAccess } from '@/lib/privacy';
+import { getSiteUrl } from '@/lib/siteUrl';
+import { buildJobPostingJsonLd } from '@/lib/jsonLd';
+import JsonLd from '@/components/JsonLd';
 import VacancyDetailClient from './VacancyDetailClient';
 
 export const dynamic = 'force-dynamic';
@@ -116,5 +119,13 @@ export default async function VacancyDetailPage(props) {
     );
   }
 
-  return <VacancyDetailClient vacancy={vacancy} vacancyId={String(vacancy._id)} />;
+  const siteUrl = getSiteUrl();
+  const jobJsonLd = buildJobPostingJsonLd(vacancy, siteUrl);
+
+  return (
+    <>
+      <JsonLd data={jobJsonLd} />
+      <VacancyDetailClient vacancy={vacancy} vacancyId={String(vacancy._id)} />
+    </>
+  );
 }

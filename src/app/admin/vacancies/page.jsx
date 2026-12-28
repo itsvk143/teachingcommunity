@@ -4,12 +4,16 @@ import { useSession } from 'next-auth/react';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Users, Edit } from 'lucide-react';
+import toast from 'react-hot-toast';
+import ConfirmDialog from '@/components/ui/ConfirmDialog';
 
 export default function AdminVacanciesPage() {
   const { data: session } = useSession();
   const [vacancies, setVacancies] = useState([]);
   const [loading, setLoading] = useState(true);
   const [selectedIds, setSelectedIds] = useState([]);
+  const [deleteTargetId, setDeleteTargetId] = useState(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   const fetchVacancies = async () => {
     try {
@@ -63,11 +67,13 @@ export default function AdminVacanciesPage() {
           selectedIds.includes(v._id) ? { ...v, isApproved: publishState } : v
         ));
         setSelectedIds([]);
-        alert(publishState ? 'Selected vacancies published!' : 'Selected vacancies unpublished!');
+        toast.success(publishState ? 'Selected vacancies published!' : 'Selected vacancies unpublished!');
+      } else {
+        toast.error('Failed to update selected vacancies');
       }
     } catch (error) {
       console.error(error);
-      alert('Failed to update selected vacancies');
+      toast.error('Failed to update selected vacancies');
     }
   };
 
@@ -88,21 +94,29 @@ export default function AdminVacanciesPage() {
     }
   };
 
-  const deleteVacancy = async (id) => {
-    if (!confirm('Are you sure you want to delete this vacancy?')) return;
+  const confirmDeleteVacancy = async () => {
+    if (!deleteTargetId) return;
+    setIsDeleting(true);
 
     try {
       const res = await fetch('/api/vacancies/admin', {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id }),
+        body: JSON.stringify({ id: deleteTargetId }),
       });
 
       if (res.ok) {
-        setVacancies(prev => prev.filter(v => v._id !== id));
+        setVacancies(prev => prev.filter(v => v._id !== deleteTargetId));
+        toast.success('Vacancy deleted');
+        setDeleteTargetId(null);
+      } else {
+        toast.error('Failed to delete vacancy');
       }
     } catch (error) {
       console.error(error);
+      toast.error('Failed to delete vacancy');
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -205,7 +219,8 @@ export default function AdminVacanciesPage() {
                       <Edit className="w-3 h-3" /> Edit
                     </Link>
                     <button
-                      onClick={() => deleteVacancy(job._id)}
+                      type="button"
+                      onClick={() => setDeleteTargetId(job._id)}
                       className="text-red-500 hover:text-red-700 font-medium bg-red-50 hover:bg-red-100 px-3 py-1 rounded transition"
                     >
                       Delete
@@ -224,6 +239,15 @@ export default function AdminVacanciesPage() {
           </table>
         </div>
       )}
+      <ConfirmDialog
+        open={Boolean(deleteTargetId)}
+        title="Delete Vacancy"
+        description="Are you sure you want to delete this vacancy? This action cannot be undone."
+        confirmLabel="Delete Vacancy"
+        busy={isDeleting}
+        onCancel={() => setDeleteTargetId(null)}
+        onConfirm={confirmDeleteVacancy}
+      />
     </div>
   );
 }

@@ -5,6 +5,7 @@ import { Search, MapPin, School, Filter, X, BookOpen, GraduationCap } from 'luci
 import { STATE_OPTIONS, CITIES_BY_STATE } from '@/utils/indianCities';
 import { normalizeImageUrl } from '@/lib/imageUtils';
 import { useServerDirectory } from '@/hooks/useServerDirectory';
+import PaginationBar from '@/components/ui/PaginationBar';
 
 // Constants locally defined or could be imported if centralized
 const BOARD_OPTIONS = ["CBSE", "ICSE", "State Board", "IB", "IGCSE", "Cambridge"];
@@ -30,11 +31,16 @@ export default function SchoolsClient({
     total: totalResults,
     totalPages,
     currentPage,
+    pageInput,
+    setPageInput,
+    pageError,
+    setPageError,
     filters,
     isLoading: loading,
     applyFilters,
     clearFilters,
     navigateToPage,
+    handleGoToPageSubmit,
   } = useServerDirectory({
     endpoint: '/api/schools',
     responseKey: 'schools',
@@ -249,27 +255,24 @@ export default function SchoolsClient({
             </div>
 
             {/* Pagination Controls */}
-            {totalPages > 1 && (
-              <div className="flex justify-center items-center gap-4 mt-8 bg-white px-6 py-4 rounded-xl shadow-sm border border-gray-100 max-w-md mx-auto">
-                <button
-                  onClick={() => navigateToPage(currentPage - 1)}
-                  disabled={currentPage === 1}
-                  className="px-4 py-2 font-medium bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 disabled:opacity-50 transition-colors"
-                >
-                  Previous
-                </button>
-                <span className="font-semibold text-gray-700">
-                  Page {currentPage} of {totalPages}
-                </span>
-                <button
-                  onClick={() => navigateToPage(currentPage + 1)}
-                  disabled={currentPage === totalPages}
-                  className="px-4 py-2 font-medium bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 disabled:opacity-50 transition-colors"
-                >
-                  Next
-                </button>
-              </div>
-            )}
+            <div className="mt-8">
+              <PaginationBar
+                currentPage={currentPage}
+                totalPages={totalPages}
+                totalResults={totalResults}
+                itemsPerPage={ITEMS_PER_PAGE}
+                onNavigate={navigateToPage}
+                pageInput={pageInput}
+                onPageInputChange={(val) => {
+                  setPageInput(val);
+                  if (pageError) setPageError('');
+                }}
+                onGoToPageSubmit={handleGoToPageSubmit}
+                pageError={pageError}
+                inputId="schools-directory-page-input"
+                ariaLabel="Schools Directory Pagination"
+              />
+            </div>
           </>
         )}
       </div>

@@ -5,6 +5,8 @@ import { useSession } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
 import { Trash2, Edit, Search, BookOpen } from 'lucide-react';
 import Link from 'next/link';
+import toast from 'react-hot-toast';
+import ConfirmDialog from '@/components/ui/ConfirmDialog';
 
 export default function AdminHomeTuition() {
   const { data: session, status } = useSession();
@@ -12,6 +14,8 @@ export default function AdminHomeTuition() {
   const [posts, setPosts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [deleteTargetId, setDeleteTargetId] = useState(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   useEffect(() => {
     if (status === 'unauthenticated') {
@@ -52,26 +56,34 @@ export default function AdminHomeTuition() {
         setPosts((prev) =>
           prev.map((p) => (p._id === id ? { ...p, isApproved: nextApproved } : p))
         );
+        toast.success(nextApproved ? 'Post published' : 'Post unpublished');
       } else {
-        alert('Failed to update moderation status');
+        toast.error('Failed to update moderation status');
       }
     } catch (error) {
       console.error('Error updating moderation status:', error);
+      toast.error('Failed to update moderation status');
     }
   };
 
-  const handleDelete = async (id) => {
-    if (!confirm('Are you sure you want to delete this post?')) return;
+  const confirmDelete = async () => {
+    if (!deleteTargetId) return;
+    setIsDeleting(true);
 
     try {
-      const res = await fetch(`/api/hometuition/${id}`, { method: 'DELETE' });
+      const res = await fetch(`/api/hometuition/${deleteTargetId}`, { method: 'DELETE' });
       if (res.ok) {
-        setPosts(prev => prev.filter(p => p._id !== id));
+        setPosts(prev => prev.filter(p => p._id !== deleteTargetId));
+        toast.success('Post deleted');
+        setDeleteTargetId(null);
       } else {
-        alert('Failed to delete post');
+        toast.error('Failed to delete post');
       }
     } catch (error) {
       console.error('Error deleting post:', error);
+      toast.error('Failed to delete post');
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -170,9 +182,11 @@ export default function AdminHomeTuition() {
                           </button>
                         </Link>
                         <button
-                          onClick={() => handleDelete(post._id)}
+                          type="button"
+                          onClick={() => setDeleteTargetId(post._id)}
                           className="text-red-600 hover:text-red-900"
                           title="Delete"
+                          aria-label="Delete post"
                         >
                           <Trash2 className="w-5 h-5" />
                         </button>
@@ -185,6 +199,15 @@ export default function AdminHomeTuition() {
           </table>
         </div>
       </div>
+      <ConfirmDialog
+        open={Boolean(deleteTargetId)}
+        title="Delete Home Tuition Post"
+        description="Are you sure you want to delete this home tuition listing? This action cannot be undone."
+        confirmLabel="Delete Post"
+        busy={isDeleting}
+        onCancel={() => setDeleteTargetId(null)}
+        onConfirm={confirmDelete}
+      />
     </div>
   );
 }

@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { cache } from 'react';
 import Link from 'next/link';
+import { isValidObjectId } from 'mongoose';
 import dbConnect from '@/lib/dbConnect';
 import Coaching from '@/model/Coaching';
 import ClientReviewSection from '@/components/ClientReviewSection';
@@ -29,26 +30,54 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { Edit } from 'lucide-react';
 import { getViewerAccess, isRecordOwner, sanitizeCoachingRecord } from '@/lib/privacy';
+import { getSiteUrl } from '@/lib/siteUrl';
+import { buildEducationalOrganizationJsonLd } from '@/lib/jsonLd';
+import JsonLd from '@/components/JsonLd';
 
 export const dynamic = 'force-dynamic';
 
-async function getCoaching(id, viewer) {
+const getRawCoaching = cache(async (id) => {
+  if (!isValidObjectId(id)) return null;
   try {
     await dbConnect();
-    const coaching = await Coaching.findById(id).lean();
-    if (!coaching) return null;
-    if (
-      coaching.is_approved === false &&
-      !viewer.isAdmin &&
-      !isRecordOwner(viewer, coaching.email, coaching.owner_user_id)
-    ) {
-      return null;
-    }
-    return sanitizeCoachingRecord(coaching, viewer);
+    return await Coaching.findById(id).lean();
   } catch (error) {
-    console.error("Error fetching coaching:", error);
+    console.error('Error fetching coaching:', error);
     return null;
   }
+});
+
+export async function generateMetadata(props) {
+  const params = await props.params;
+  const raw = await getRawCoaching(params.id);
+  if (!raw || raw.is_approved === false) {
+    return {
+      title: 'Coaching Institute Not Found',
+      description: 'Requested coaching institute profile could not be found on TeachingCommunity.',
+    };
+  }
+  const name = raw.name || raw.instituteName || 'Coaching Institute';
+  const location = [raw.city, raw.state].filter(Boolean).join(', ');
+  return {
+    title: `${name}${location ? ` — ${location}` : ''}`,
+    description:
+      raw.description_short ||
+      raw.description ||
+      `${name}${location ? ` in ${location}` : ''} profile on TeachingCommunity.`,
+  };
+}
+
+async function getCoaching(id, viewer) {
+  const coaching = await getRawCoaching(id);
+  if (!coaching) return null;
+  if (
+    coaching.is_approved === false &&
+    !viewer.isAdmin &&
+    !isRecordOwner(viewer, coaching.email, coaching.owner_user_id)
+  ) {
+    return null;
+  }
+  return sanitizeCoachingRecord(coaching, viewer);
 }
 
 export default async function CoachingDetailPage(props) {
@@ -122,8 +151,16 @@ export default async function CoachingDetailPage(props) {
     </div>
   );
 
+  const siteUrl = getSiteUrl();
+  const orgJsonLd = buildEducationalOrganizationJsonLd(coaching, {
+    url: `${siteUrl}/coaching/${coaching._id}`,
+    fallbackDescription: `${name || 'Coaching Institute'} profile on TeachingCommunity.`,
+  });
+
   return (
-    <div className="min-h-screen bg-gray-50 pb-12">
+    <>
+      <JsonLd data={orgJsonLd} />
+      <div className="min-h-screen bg-gray-50 pb-12">
       {/* Cover Image Banner */}
       <div className="h-48 md:h-64 bg-gradient-to-r from-blue-600 to-indigo-700 relative overflow-hidden">
         {coaching.cover_image_url ? (
@@ -635,5 +672,6 @@ export default async function CoachingDetailPage(props) {
         </div>
       </div>
     </div>
+    </>
   );
 }

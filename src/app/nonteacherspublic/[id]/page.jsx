@@ -1,59 +1,72 @@
-'use client';
-
-import { useEffect, useState } from 'react';
-import { useParams, useRouter } from 'next/navigation';
+import { cache } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, Loader2, UserCog } from 'lucide-react';
-import { useSession } from 'next-auth/react';
-import NonTeacherProfileView from '@/components/NonTeacherProfileView';
+import { isValidObjectId } from 'mongoose';
+import { ArrowLeft, UserCog } from 'lucide-react';
+import dbConnect from '@/lib/dbConnect';
+import NonTeacher from '@/model/NonTeacher';
+import Coaching from '@/model/Coaching';
+import School from '@/model/School';
+import Consultant from '@/model/Consultant';
+import ParentProfile from '@/model/ParentProfile';
+import StudentProfile from '@/model/StudentProfile';
+import { getViewerAccess, sanitizeNonTeacherDetail } from '@/lib/privacy';
+import { getSiteUrl } from '@/lib/siteUrl';
+import { buildPersonJsonLd } from '@/lib/jsonLd';
+import JsonLd from '@/components/JsonLd';
+import NonTeacherDetailClient from './NonTeacherDetailClient';
 
-export default function NonTeacherPublicDetail() {
-  const { id } = useParams();
-  const router = useRouter();
-  const { data: session } = useSession();
-  const [profile, setProfile] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+export const dynamic = 'force-dynamic';
 
-  const userRole = session?.user?.role;
-  const userEmail = session?.user?.email;
-  const isOwner = userEmail && profile?.email && userEmail === profile.email;
-  const isAdminOrHR = userRole === 'admin' || userRole === 'hr' || userRole === 'coaching' || userRole === 'school';
-  const canViewDetail = isAdminOrHR || isOwner;
-
-  useEffect(() => {
-    if (id) {
-      fetchProfile();
+const getRawNonTeacher = cache(async (id) => {
+  try {
+    await dbConnect();
+    if (isValidObjectId(id)) {
+      const staff = await NonTeacher.findById(id).lean();
+      if (staff) return staff;
     }
-  }, [id]);
+    return await NonTeacher.findOne({
+      $or: [{ slug: id }, { unique_id: id }],
+    }).lean();
+  } catch {
+    return null;
+  }
+});
 
-  const fetchProfile = async () => {
-    try {
-      setLoading(true);
-      const res = await fetch(`/api/non-teachers/${id}`);
-      if (!res.ok) {
-        if (res.status === 404) throw new Error("Profile not found");
-        throw new Error("Failed to load profile");
-      }
-      const data = await res.json();
-      setProfile(data);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-gray-50 flex flex-col items-center justify-center">
-        <Loader2 className="w-12 h-12 text-blue-600 animate-spin mb-4" />
-        <p className="text-gray-500 font-medium">Loading profile...</p>
-      </div>
-    );
+export async function generateMetadata(props) {
+  const params = await props.params;
+  const staff = await getRawNonTeacher(params.id);
+  if (!staff) {
+    return {
+      title: 'Staff Profile Not Found',
+      description: 'Requested non-teaching staff profile could not be found on TeachingCommunity.',
+    };
   }
 
-  if (error) {
+  const roles = Array.isArray(staff.jobRole)
+    ? staff.jobRole.filter(Boolean).slice(0, 3).join(', ')
+    : staff.jobRole || 'Education Support Staff';
+  const location = [staff.city, staff.state].filter(Boolean).join(', ');
+
+  return {
+    title: `${staff.name} — ${roles}`,
+    description: [
+      `${staff.name}, ${roles}`,
+      location ? `in ${location}` : '',
+      'on TeachingCommunity.',
+    ]
+      .filter(Boolean)
+      .join(' '),
+  };
+}
+
+export default async function NonTeacherPublicDetailPage(props) {
+  const params = await props.params;
+  const [rawStaff, viewer] = await Promise.all([
+    getRawNonTeacher(params.id),
+    getViewerAccess(),
+  ]);
+
+  if (!rawStaff) {
     return (
       <div className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
         <div className="bg-white p-8 rounded-2xl shadow-xl max-w-md w-full text-center">
@@ -61,7 +74,7 @@ export default function NonTeacherPublicDetail() {
             <UserCog className="w-8 h-8 text-red-500" />
           </div>
           <h2 className="text-2xl font-bold text-gray-900 mb-2">Profile Not Found</h2>
-          <p className="text-gray-500 mb-6">{error}</p>
+          <p className="text-gray-500 mb-6">The requested staff profile could not be found.</p>
           <Link
             href="/nonteacherspublic"
             className="inline-flex items-center justify-center px-6 py-2.5 bg-blue-600 text-white font-medium rounded-lg hover:bg-blue-700 transition w-full"
@@ -73,30 +86,51 @@ export default function NonTeacherPublicDetail() {
     );
   }
 
+  const profile = JSON.parse(
+    JSON.stringify(sanitizeNonTeacherDetail(rawStaff, viewer))
+  );
+
+  const userRole = viewer.user?.role;
+  const userEmail = viewer.emailNormalized;
+  const isOwner = Boolean(
+    userEmail && rawStaff.email && userEmail === String(rawStaff.email).trim().toLowerCase()
+  );
+  const canViewDetail = Boolean(viewer.isPrivilegedRecruiter || isOwner);
+
+  let canMessage = false;
+  if (userEmail && !isOwner && !viewer.isSuspended) {
+    if (
+      userRole &&
+      ['coaching', 'school', 'consultant', 'admin', 'hr', 'parent', 'student'].includes(userRole)
+    ) {
+      canMessage = true;
+    } else {
+      const [hasCoaching, hasSchool, hasConsultant, hasParent, hasStudent] = await Promise.all([
+        Coaching.exists({ email: userEmail }),
+        School.exists({ email: userEmail }),
+        Consultant.exists({ email: userEmail }),
+        ParentProfile.exists({ userEmail }),
+        StudentProfile.exists({ userEmail }),
+      ]);
+      canMessage = Boolean(
+        hasCoaching || hasSchool || hasConsultant || hasParent || hasStudent
+      );
+    }
+  }
+
+  const siteUrl = getSiteUrl();
+  const jsonLd = buildPersonJsonLd(profile, {
+    url: `${siteUrl}/nonteacherspublic/${profile._id}`,
+  });
+
   return (
-    <div className="min-h-screen bg-gray-50/50 pb-20">
-
-      {/* HEADER / BACK NAV */}
-      <div className="bg-white border-b sticky top-0 z-30 shadow-sm/50 backdrop-blur-md bg-white/80">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
-          <Link
-            href="/nonteacherspublic"
-            className="flex items-center text-gray-500 hover:text-blue-600 transition font-medium text-sm group"
-          >
-            <div className="w-8 h-8 rounded-full bg-gray-100 group-hover:bg-blue-50 flex items-center justify-center mr-2 transition-colors">
-              <ArrowLeft className="w-4 h-4" />
-            </div>
-            Back to Directory
-          </Link>
-          <div className="text-sm text-gray-400 font-mono">
-            Public View
-          </div>
-        </div>
-      </div>
-
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 md:py-12">
-        {profile && <NonTeacherProfileView profile={profile} isAdmin={canViewDetail} />}
-      </div>
-    </div>
+    <>
+      <JsonLd data={jsonLd} />
+      <NonTeacherDetailClient
+        profile={profile}
+        isAdmin={canViewDetail}
+        canMessage={canMessage}
+      />
+    </>
   );
 }
