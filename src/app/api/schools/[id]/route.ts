@@ -3,7 +3,12 @@ import { isValidObjectId } from 'mongoose';
 import dbConnect from '@/lib/dbConnect';
 import School from '@/model/School';
 import slugify from 'slugify';
-import { isOwnerOrAdmin, pickAllowedFields, requireAuth } from '@/lib/security';
+import {
+  isOwnerOrAdmin,
+  pickAllowedFields,
+  requireAuth,
+  validateExternalUrlFields,
+} from '@/lib/security';
 import { getViewerAccess, isRecordOwner, sanitizeSchoolRecord } from '@/lib/privacy';
 import { validateAndNormalizeImageFields } from '@/lib/imageUtils';
 
@@ -202,6 +207,11 @@ export async function PUT(
       return NextResponse.json({ error: imageValidation.error }, { status: 400 });
     }
 
+    const urlValidation = validateExternalUrlFields(safeUpdate, ['website_url'], ['social_links']);
+    if (!urlValidation.ok) {
+      return NextResponse.json({ error: urlValidation.error }, { status: 400 });
+    }
+
     if (typeof safeUpdate.name === 'string' && safeUpdate.name && safeUpdate.name !== school.name) {
       safeUpdate.slug = slugify(safeUpdate.name, { lower: true, strict: true }) + '-' + Date.now();
     }
@@ -223,7 +233,7 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { user, error } = await requireAuth();
+    const { user, error } = await requireAuth({ checkSuspension: true });
     if (error) return error;
 
     const { id } = await params;

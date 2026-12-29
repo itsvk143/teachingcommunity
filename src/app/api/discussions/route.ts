@@ -38,7 +38,7 @@ export async function GET(req: Request) {
       );
     }
 
-    if (!enforceDiscussionRateLimit('list', req, sessionUser.id)) {
+    if (!(await enforceDiscussionRateLimit('list', req, sessionUser.id))) {
       const rl = rateLimitExceededResponse('list');
       return NextResponse.json(rl.body, { status: rl.status, headers: rl.headers });
     }
@@ -155,7 +155,7 @@ export async function POST(req: Request) {
       );
     }
 
-    if (!enforceDiscussionRateLimit('create', req, id)) {
+    if (!(await enforceDiscussionRateLimit('create', req, id))) {
       const rl = rateLimitExceededResponse('create', 'Rate limit exceeded. Please wait before creating another discussion.');
       return NextResponse.json(rl.body, { status: rl.status, headers: rl.headers });
     }

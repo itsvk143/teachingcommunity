@@ -196,6 +196,16 @@ export function getRequestClientIp(req: { headers?: Headers | Record<string, str
     return Array.isArray(raw) ? raw[0] || '' : raw || '';
   };
 
+  const vercelForwarded = getHeader('x-vercel-forwarded-for');
+  if (vercelForwarded) {
+    return vercelForwarded.split(',')[0].trim() || 'unknown';
+  }
+
+  const cfConnectingIp = getHeader('cf-connecting-ip').trim();
+  if (cfConnectingIp) {
+    return cfConnectingIp;
+  }
+
   const forwarded = getHeader('x-forwarded-for');
-  return forwarded.split(',')[0].trim() || getHeader('x-real-ip') || 'unknown';
+  return forwarded.split(',')[0].trim() || getHeader('x-real-ip').trim() || 'unknown';
 }

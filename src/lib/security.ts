@@ -10,6 +10,7 @@ export interface SessionUser {
   email?: string | null;
   name?: string | null;
   role?: string;
+  emailVerified?: boolean;
 }
 
 const PRIVILEGED_ROLES = new Set(['admin', 'hr']);
@@ -128,6 +129,7 @@ export async function requireAdmin(): Promise<
 
 /**
  * Checks whether the session user is an admin or owns the target resource.
+ * Unverified accounts (emailVerified === false) cannot claim ownership via email matching.
  */
 export function isOwnerOrAdmin(
   user: SessionUser,
@@ -140,6 +142,7 @@ export function isOwnerOrAdmin(
   }
 
   if (
+    user.emailVerified !== false &&
     ownership.ownerEmail &&
     user.email &&
     ownership.ownerEmail.trim().toLowerCase() === user.email.trim().toLowerCase()
@@ -192,16 +195,76 @@ export function escapeHtml(value: unknown): string {
 }
 
 /**
- * Validates that a URL uses an explicit http or https scheme.
+ * Validates that a URL uses an explicit http or https scheme and rejects unsafe/protocol-relative inputs.
  */
 export function isSafeHttpUrl(value: unknown): boolean {
-  if (typeof value !== 'string' || !value.trim()) return false;
+  if (typeof value !== 'string' || /[\u0000-\u001f\u007f]/.test(value)) return false;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 2048 || trimmed.startsWith('//')) {
+    return false;
+  }
   try {
-    const parsed = new URL(value.trim());
+    const parsed = new URL(trimmed);
     return parsed.protocol === 'http:' || parsed.protocol === 'https:';
   } catch {
     return false;
   }
+}
+
+/**
+ * Validates optional external HTTP(S) URL fields and nested link-map objects (e.g., socialLinks).
+ */
+export function validateExternalUrlFields(
+  record: Record<string, unknown>,
+  singleFields: readonly string[],
+  objectMapFields: readonly string[] = []
+): { ok: true } | { ok: false; field: string; error: string } {
+  for (const field of singleFields) {
+    const raw = record[field];
+    if (raw === undefined || raw === null || raw === '') continue;
+    if (typeof raw !== 'string') {
+      return { ok: false, field, error: `Invalid ${field}: must be a valid http(s) URL` };
+    }
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      record[field] = '';
+      continue;
+    }
+    if (!isSafeHttpUrl(trimmed)) {
+      return { ok: false, field, error: `Invalid ${field}: must be a valid http(s) URL` };
+    }
+    record[field] = trimmed;
+  }
+
+  for (const mapField of objectMapFields) {
+    const rawMap = record[mapField];
+    if (rawMap === undefined || rawMap === null) continue;
+    if (typeof rawMap !== 'object' || Array.isArray(rawMap)) {
+      return { ok: false, field: mapField, error: `Invalid ${mapField}: expected key-value URL object` };
+    }
+    const sanitizedMap: Record<string, string> = {};
+    for (const [key, val] of Object.entries(rawMap as Record<string, unknown>)) {
+      if (val === undefined || val === null || val === '') {
+        sanitizedMap[key] = '';
+        continue;
+      }
+      if (typeof val !== 'string') {
+        return { ok: false, field: `${mapField}.${key}`, error: `Invalid ${mapField}.${key}: must be a valid http(s) URL` };
+      }
+      const trimmed = val.trim();
+      if (!trimmed) {
+        sanitizedMap[key] = '';
+        continue;
+      }
+      if (!isSafeHttpUrl(trimmed)) {
+        return { ok: false, field: `${mapField}.${key}`, error: `Invalid ${mapField}.${key}: must be a valid http(s) URL` };
+      }
+      sanitizedMap[key] = trimmed;
+    }
+    record[mapField] = sanitizedMap;
+  }
+
+  return { ok: true };
 }
 
 /**

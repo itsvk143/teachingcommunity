@@ -9,7 +9,7 @@ import {
   Award, Calendar, CheckCircle2, Building2, Send, X, Sparkles
 } from 'lucide-react';
 import { TEACHING_CATEGORIES } from '@/utils/teachingCategories';
-import { normalizeImageUrl } from '@/lib/imageUtils';
+import { isSafeHttpUrl, normalizeImageUrl } from '@/lib/imageUtils';
 import {
   buildWorkTimeline,
   calculateNonOverlappingExperience,
@@ -20,10 +20,13 @@ import HybridSummaryEditor from '@/components/HybridSummaryEditor';
 const getDirectImageUrl = normalizeImageUrl;
 
 const ensureAbsoluteUrl = (url) => {
-  if (!url) return '#';
-  if (url.startsWith('/')) return url;
-  if (url.startsWith('http://') || url.startsWith('https://')) return url;
-  return `https://${url}`;
+  if (!url || typeof url !== 'string') return '#';
+  const trimmed = url.trim();
+  if (!trimmed || trimmed.startsWith('//')) return '#';
+  if (trimmed.startsWith('/')) return trimmed;
+  if (isSafeHttpUrl(trimmed)) return trimmed;
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)) return '#';
+  return `https://${trimmed}`;
 };
 
 const TeacherProfileView = ({
@@ -326,7 +329,7 @@ const TeacherProfileView = ({
                     <Send className="w-4 h-4" /> Message / Offer
                   </button>
                 )}
-                {teacher.resumeLink && showContact && (
+                {isSafeHttpUrl(teacher.resumeLink) && showContact && (
                   <a
                     href={ensureAbsoluteUrl(teacher.resumeLink)}
                     target="_blank"
@@ -336,7 +339,7 @@ const TeacherProfileView = ({
                     <FileText className="w-4 h-4" /> View Resume
                   </a>
                 )}
-                {teacher.teachingVideoLink && (
+                {isSafeHttpUrl(teacher.teachingVideoLink) && (
                   <a
                     href={ensureAbsoluteUrl(teacher.teachingVideoLink)}
                     target="_blank"

@@ -36,7 +36,7 @@ test('Vacancy API & SSR auto-publish by default while enforcing auth, role check
 
 test('HomeTuition API & admin moderation auto-publish while preserving rate limits, auth, ownership, and privacy', () => {
   const htApi = read('src/app/api/hometuition/route.ts');
-  assert.match(htApi, /checkEndpointRateLimit/);
+  assert.match(htApi, /checkSharedRateLimitWithMeta/);
   assert.match(htApi, /requireAuth\(\{\s*checkSuspension:\s*true\s*\}\)/);
   assert.match(htApi, /query\.isApproved = \{\s*\$ne:\s*false\s*\}/);
   assert.match(htApi, /isApproved:\s*true/);

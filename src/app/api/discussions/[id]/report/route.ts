@@ -34,7 +34,7 @@ export async function POST(
       );
     }
 
-    if (!enforceDiscussionRateLimit('report', req, userId)) {
+    if (!(await enforceDiscussionRateLimit('report', req, userId))) {
       const rl = rateLimitExceededResponse('report', 'Too many report submissions. Please wait before trying again.');
       return NextResponse.json(rl.body, { status: rl.status, headers: rl.headers });
     }

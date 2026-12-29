@@ -3,7 +3,12 @@ import { isValidObjectId } from 'mongoose';
 import dbConnect from '@/lib/dbConnect';
 import Vacancy from '@/model/Vacancy';
 import User from '@/model/User';
-import { isOwnerOrAdmin, pickAllowedFields, requireAuth } from '@/lib/security';
+import {
+  isOwnerOrAdmin,
+  pickAllowedFields,
+  requireAuth,
+  validateExternalUrlFields,
+} from '@/lib/security';
 import { getViewerAccess } from '@/lib/privacy';
 
 const VACANCY_ALLOWED_FIELDS = [
@@ -122,6 +127,11 @@ export async function PUT(
 
     const safeUpdate = pickAllowedFields<Record<string, unknown>>(body, allowedFields);
 
+    const urlValidation = validateExternalUrlFields(safeUpdate, ['googleFormLink']);
+    if (!urlValidation.ok) {
+      return NextResponse.json({ error: urlValidation.error }, { status: 400 });
+    }
+
     // Validation for India
     if (safeUpdate.country === 'India' && (!safeUpdate.city || !safeUpdate.state)) {
       return NextResponse.json(
@@ -160,7 +170,7 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { user, error } = await requireAuth();
+    const { user, error } = await requireAuth({ checkSuspension: true });
     if (error) return error;
 
     const { id } = await params;

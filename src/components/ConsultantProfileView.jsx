@@ -1,5 +1,6 @@
 import { Building, MapPin, Phone, Mail, Globe, Link as LinkIcon, Edit, IndianRupee, CheckCircle2, User } from 'lucide-react';
 import Link from 'next/link';
+import { isSafeHttpUrl } from '@/lib/imageUtils';
 
 export default function ConsultantProfileView({ consultant, canEdit = false }) {
     if (!consultant) return null;
@@ -71,13 +72,13 @@ export default function ConsultantProfileView({ consultant, canEdit = false }) {
                         <span className="font-medium">{consultant.email}</span>
                     </div>
 
-                    {consultant.website_url && (
+                    {isSafeHttpUrl(consultant.website_url) && (
                         <div className="flex items-center gap-3 text-sm text-gray-700">
                             <div className="w-8 h-8 rounded-full bg-amber-50 flex items-center justify-center shrink-0">
                                 <Globe className="w-4 h-4 text-amber-600" />
                             </div>
-                            <a href={consultant.website_url} target="_blank" rel="noopener noreferrer" className="text-amber-600 hover:underline font-medium truncate">
-                                {consultant.website_url.replace(/^https?:\/\//, '')}
+                            <a href={consultant.website_url.trim()} target="_blank" rel="noopener noreferrer" className="text-amber-600 hover:underline font-medium truncate">
+                                {consultant.website_url.trim().replace(/^https?:\/\//, '')}
                             </a>
                         </div>
                     )}

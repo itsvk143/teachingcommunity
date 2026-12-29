@@ -3,11 +3,10 @@ import dbConnect from '@/lib/dbConnect';
 import HomeTuition from '@/model/HomeTuition';
 import { parsePagination, pickAllowedFields, requireAuth } from '@/lib/security';
 import {
-  checkEndpointRateLimit,
-  getClientIp,
   getViewerAccess,
   sanitizeHomeTuitionRecord,
 } from '@/lib/privacy';
+import { checkSharedRateLimitWithMeta, getRequestClientIp } from '@/lib/rateLimit';
 
 const HOMETUITION_CREATE_FIELDS = [
   'name',
@@ -31,11 +30,12 @@ const HOMETUITION_CREATE_FIELDS = [
 
 export async function GET(req: Request) {
   try {
-    const clientIp = getClientIp(req);
-    if (!checkEndpointRateLimit(`hometuition-get:${clientIp}`, 60, 60_000)) {
+    const clientIp = getRequestClientIp(req);
+    const rate = await checkSharedRateLimitWithMeta(`hometuition-get:${clientIp}`, 60, 60_000);
+    if (!rate.allowed) {
       return NextResponse.json(
         { error: 'Too many requests. Please try again shortly.' },
-        { status: 429 }
+        { status: 429, headers: { 'Retry-After': String(rate.retryAfterSeconds) } }
       );
     }
 

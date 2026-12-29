@@ -35,9 +35,12 @@ export async function POST() {
 
     let newRole = 'user';
 
-    const orgFilter = userEmail
-      ? { $or: [{ owner_user_id: userId }, { email: userEmail }] }
-      : { owner_user_id: userId };
+    const isEmailVerified = user.emailVerified !== false && sessionUser.emailVerified !== false;
+
+    const orgFilter =
+      userEmail && isEmailVerified
+        ? { $or: [{ owner_user_id: userId }, { email: userEmail }] }
+        : { owner_user_id: userId };
 
     if (await Consultant.findOne(orgFilter).select('_id').lean()) {
       newRole = 'consultant';
@@ -45,13 +48,13 @@ export async function POST() {
       newRole = 'coaching';
     } else if (await School.findOne(orgFilter).select('_id').lean()) {
       newRole = 'school';
-    } else if (userEmail && (await Teacher.findOne({ email: userEmail }).select('_id').lean())) {
+    } else if (isEmailVerified && userEmail && (await Teacher.findOne({ email: userEmail }).select('_id').lean())) {
       newRole = 'teacher';
-    } else if (userEmail && (await NonTeacher.findOne({ email: userEmail }).select('_id').lean())) {
+    } else if (isEmailVerified && userEmail && (await NonTeacher.findOne({ email: userEmail }).select('_id').lean())) {
       newRole = 'non-teacher';
-    } else if (userEmail && (await ParentProfile.findOne({ userEmail }).select('_id').lean())) {
+    } else if (isEmailVerified && userEmail && (await ParentProfile.findOne({ userEmail }).select('_id').lean())) {
       newRole = 'parent';
-    } else if (userEmail && (await StudentProfile.findOne({ userEmail }).select('_id').lean())) {
+    } else if (isEmailVerified && userEmail && (await StudentProfile.findOne({ userEmail }).select('_id').lean())) {
       newRole = 'student';
     }
 

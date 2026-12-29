@@ -18,6 +18,7 @@ import {
   ClipboardList,
 } from 'lucide-react';
 import { toast } from 'react-hot-toast';
+import { isSafeHttpUrl } from '@/lib/imageUtils';
 
 export default function VacancyDetailClient({ vacancy, vacancyId }) {
   const router = useRouter();
@@ -316,7 +317,7 @@ export default function VacancyDetailClient({ vacancy, vacancyId }) {
                   {isSaved ? 'Saved in Dashboard' : 'Save Job'}
                 </button>
 
-                {vacancy.googleFormLink && (
+                {isSafeHttpUrl(vacancy.googleFormLink) && (
                   <>
                     <div className="relative flex items-center py-2">
                       <div className="flex-grow border-t border-gray-200"></div>
@@ -325,7 +326,7 @@ export default function VacancyDetailClient({ vacancy, vacancyId }) {
                     </div>
 
                     <Link
-                      href={vacancy.googleFormLink}
+                      href={vacancy.googleFormLink.trim()}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="w-full text-center bg-purple-600 text-white font-bold py-3.5 rounded-lg hover:bg-purple-700 transition active:scale-95 shadow-md flex items-center justify-center gap-2"

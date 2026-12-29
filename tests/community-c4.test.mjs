@@ -42,7 +42,10 @@ const {
   mongoose: { isValidObjectId: () => true, Types: { ObjectId: String } },
   '@/lib/dbConnect': async () => {},
   '@/lib/security': { isOwnerOrAdmin: () => false, requireAuth: async () => ({}) },
-  '@/lib/privacy': { checkEndpointRateLimit: () => true, getClientIp: () => '127.0.0.1' },
+  '@/lib/rateLimit': {
+    checkSharedRateLimitWithMeta: async () => ({ allowed: true, remaining: 10, retryAfterSeconds: 60 }),
+    getRequestClientIp: () => '127.0.0.1',
+  },
 });
 
 test('C4.1: validateReviewInput and validateReplyInput enforce strict bounds and reject empty/invalid content', () => {
@@ -85,7 +88,7 @@ test('C4.2: computeReviewStats maintains exact platform_rating and platform_revi
 test('C4.3: Coaching & School review APIs enforce rate limits, ObjectIds, suspension checks, normalized ownership, and safe 500s', () => {
   const serviceSrc = read('src/lib/reviewService.ts');
   assert.match(serviceSrc, /requireAuth\(\{\s*checkSuspension:\s*true\s*\}\)/);
-  assert.match(serviceSrc, /checkEndpointRateLimit/);
+  assert.match(serviceSrc, /checkSharedRateLimitWithMeta/);
   assert.match(serviceSrc, /isValidObjectId\(id\)/);
   assert.match(serviceSrc, /isValidObjectId\(user\.id\)/);
   assert.match(serviceSrc, /isValidObjectId\(reviewId\)/);

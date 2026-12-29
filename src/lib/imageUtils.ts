@@ -66,12 +66,18 @@ export function normalizeImageUrl(rawUrl: unknown): string | null {
 }
 
 export function isSafeHttpUrl(rawUrl: unknown): boolean {
-  if (typeof rawUrl !== 'string' || !rawUrl.trim()) return false;
-  if (rawUrl.trim().length > MAX_IMAGE_URL_LENGTH || isDataUriOrBase64Image(rawUrl)) {
+  if (typeof rawUrl !== 'string' || /[\u0000-\u001f\u007f]/.test(rawUrl)) return false;
+  const trimmed = rawUrl.trim();
+  if (
+    !trimmed ||
+    trimmed.length > MAX_IMAGE_URL_LENGTH ||
+    isDataUriOrBase64Image(trimmed) ||
+    trimmed.startsWith('//')
+  ) {
     return false;
   }
   try {
-    const parsed = new URL(rawUrl.trim());
+    const parsed = new URL(trimmed);
     return parsed.protocol === 'http:' || parsed.protocol === 'https:';
   } catch {
     return false;

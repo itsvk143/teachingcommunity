@@ -77,7 +77,7 @@ export async function getViewerAccess(sessionUserOverride?: SessionUser | null):
   // Coaching/School/Consultant roles require an approved, actually owned org record to view hr_only contacts
   if (!isAuthorizedRecruiter && ['coaching', 'school', 'consultant'].includes(role)) {
     const ownerClauses: Record<string, unknown>[] = [{ owner_user_id: user.id }];
-    if (emailNormalized) {
+    if (emailNormalized && user.emailVerified !== false) {
       ownerClauses.push({ email: emailNormalized });
     }
     const approvalClause = { is_approved: { $ne: false } };
@@ -133,6 +133,7 @@ export function isRecordOwner(viewer: ViewerAccess, email?: unknown, ownerId?: u
     return true;
   }
   if (
+    viewer.user?.emailVerified !== false &&
     typeof email === 'string' &&
     email.trim() &&
     viewer.emailNormalized &&

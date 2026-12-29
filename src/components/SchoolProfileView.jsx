@@ -10,6 +10,7 @@ import {
   MessageSquare
 } from 'lucide-react';
 import ReviewSection from '@/components/ReviewSection';
+import { isSafeHttpUrl } from '@/lib/imageUtils';
 
 export default function SchoolProfileView({ school, canEdit = false }) {
   const [activeTab, setActiveTab] = useState('overview');
@@ -213,17 +214,17 @@ export default function SchoolProfileView({ school, canEdit = false }) {
                 <div className="flex flex-wrap gap-3">
                   {socialLinks.map(s => {
                     const link = school.social_links?.[s.key];
-                    if (!link) return null;
+                    if (!isSafeHttpUrl(link)) return null;
                     return (
-                      <a key={s.key} href={link} target="_blank" rel="noopener noreferrer" className={`w-10 h-10 rounded-full bg-gray-50 flex items-center justify-center hover:bg-gray-100 transition-colors ${s.color}`}>
+                      <a key={s.key} href={link.trim()} target="_blank" rel="noopener noreferrer" className={`w-10 h-10 rounded-full bg-gray-50 flex items-center justify-center hover:bg-gray-100 transition-colors ${s.color}`}>
                         <s.icon className="w-5 h-5" />
                       </a>
                     )
                   })}
                   {(!school.social_links || Object.values(school.social_links).every(x => !x)) && <p className="text-gray-400 text-sm">No social links added.</p>}
                 </div>
-                {school.website_url && (
-                  <a href={school.website_url} target="_blank" className="mt-4 block w-full text-center py-2 rounded-lg border border-gray-200 text-gray-600 font-medium hover:bg-gray-50 text-sm">
+                {isSafeHttpUrl(school.website_url) && (
+                  <a href={school.website_url.trim()} target="_blank" rel="noopener noreferrer" className="mt-4 block w-full text-center py-2 rounded-lg border border-gray-200 text-gray-600 font-medium hover:bg-gray-50 text-sm">
                     Visit Website
                   </a>
                 )}
@@ -357,8 +358,8 @@ export default function SchoolProfileView({ school, canEdit = false }) {
                     <span className="font-medium text-gray-900">{formatDate(school.admission_end_date)}</span>
                   </div>
                 </div>
-                {school.online_form_link && (
-                  <a href={school.online_form_link} target="_blank" className="mt-6 block w-full bg-blue-600 text-white text-center py-2.5 rounded-lg font-bold shadow-md hover:bg-blue-700 transition-colors">
+                {isSafeHttpUrl(school.online_form_link) && (
+                  <a href={school.online_form_link.trim()} target="_blank" rel="noopener noreferrer" className="mt-6 block w-full bg-blue-600 text-white text-center py-2.5 rounded-lg font-bold shadow-md hover:bg-blue-700 transition-colors">
                     Apply Online
                   </a>
                 )}
@@ -403,8 +404,8 @@ export default function SchoolProfileView({ school, canEdit = false }) {
               <div className="mt-10">
                 <h3 className="text-lg font-bold text-gray-900 mb-6 flex items-center"><Video className="w-5 h-5 mr-2 text-red-600" /> Videos</h3>
                 <div className="space-y-2">
-                  {school.video_gallery.map((vid, idx) => (
-                    <a key={idx} href={vid} target="_blank" className="flex items-center p-3 bg-white rounded-lg border border-gray-200 hover:border-blue-300 hover:text-blue-600 transition-colors">
+                  {school.video_gallery.filter((vid) => isSafeHttpUrl(vid)).map((vid, idx) => (
+                    <a key={idx} href={vid.trim()} target="_blank" rel="noopener noreferrer" className="flex items-center p-3 bg-white rounded-lg border border-gray-200 hover:border-blue-300 hover:text-blue-600 transition-colors">
                       <Video className="w-4 h-4 mr-3 text-red-500" /> {vid}
                     </a>
                   ))}
@@ -518,8 +519,8 @@ function ContactItem({ icon: Icon, label, value, isLink }) {
       </div>
       <div>
         <p className="text-xs text-gray-500 font-bold uppercase">{label}</p>
-        {isLink ? (
-          <a href={value} target="_blank" className="text-sm font-medium text-blue-600 hover:underline">{value}</a>
+        {isLink && isSafeHttpUrl(value) ? (
+          <a href={value.trim()} target="_blank" rel="noopener noreferrer" className="text-sm font-medium text-blue-600 hover:underline">{value}</a>
         ) : (
           <p className="text-sm font-medium text-gray-900">{value}</p>
         )}

@@ -14,6 +14,7 @@ import {
   parsePagination,
   pickAllowedFields,
   requireAuth,
+  validateExternalUrlFields,
 } from '@/lib/security';
 import { checkSharedRateLimitWithMeta, getRequestClientIp } from '@/lib/rateLimit';
 import { buildVacancyDirectoryQuery } from '@/lib/directoryQueries';
@@ -158,6 +159,11 @@ export async function POST(req: Request) {
       body,
       VACANCY_CREATE_ALLOWED_FIELDS
     );
+
+    const urlValidation = validateExternalUrlFields(safeData, ['googleFormLink']);
+    if (!urlValidation.ok) {
+      return NextResponse.json({ error: urlValidation.error }, { status: 400 });
+    }
 
     if (safeData.country === 'India' && (!safeData.city || !safeData.state)) {
       return NextResponse.json(

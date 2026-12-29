@@ -1,12 +1,16 @@
 'use client';
 import React from 'react';
 import Link from 'next/link';
+import { isSafeHttpUrl } from '@/lib/imageUtils';
 
 const ensureAbsoluteUrl = (url) => {
-  if (!url) return '#';
-  if (url.startsWith('/')) return url; // Allow internal relative links
-  if (url.startsWith('http://') || url.startsWith('https://')) return url;
-  return `https://${url}`;
+  if (!url || typeof url !== 'string') return '#';
+  const trimmed = url.trim();
+  if (!trimmed || trimmed.startsWith('//')) return '#';
+  if (trimmed.startsWith('/')) return trimmed;
+  if (isSafeHttpUrl(trimmed)) return trimmed;
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)) return '#';
+  return `https://${trimmed}`;
 };
 
 export default function TeacherDetail({ teacher }) {
@@ -138,9 +142,9 @@ export default function TeacherDetail({ teacher }) {
           <div className="border-t border-zinc-700 pt-4">
             <h3 className="text-xl font-semibold text-cyan-400 mb-3">Documents & Links</h3>
             <div className="flex flex-wrap gap-4">
-              {teacher.resumeLink && (
+              {isSafeHttpUrl(teacher.resumeLink) && (
                 <a
-                  href={teacher.resumeLink}
+                  href={teacher.resumeLink.trim()}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="bg-blue-600 hover:bg-blue-700 px-4 py-2 rounded-lg text-white font-medium transition-colors"

@@ -8,6 +8,7 @@ import {
   pickAllowedFields,
   requireAuth,
   upgradeUserRoleSafely,
+  validateExternalUrlFields,
 } from '@/lib/security';
 import { getViewerAccess, sanitizeSchoolRecord } from '@/lib/privacy';
 import { validateAndNormalizeImageFields } from '@/lib/imageUtils';
@@ -201,6 +202,11 @@ export async function POST(req: Request) {
     );
     if (!imageValidation.ok) {
       return NextResponse.json({ error: imageValidation.error }, { status: 400 });
+    }
+
+    const urlValidation = validateExternalUrlFields(safeData, ['website_url'], ['social_links']);
+    if (!urlValidation.ok) {
+      return NextResponse.json({ error: urlValidation.error }, { status: 400 });
     }
 
     safeData.slug =

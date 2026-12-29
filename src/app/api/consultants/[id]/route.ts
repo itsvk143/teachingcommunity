@@ -2,7 +2,12 @@ import { NextResponse } from 'next/server';
 import { isValidObjectId } from 'mongoose';
 import dbConnect from '@/lib/dbConnect';
 import Consultant from '@/model/Consultant';
-import { isOwnerOrAdmin, pickAllowedFields, requireAuth } from '@/lib/security';
+import {
+  isOwnerOrAdmin,
+  pickAllowedFields,
+  requireAuth,
+  validateExternalUrlFields,
+} from '@/lib/security';
 import { getViewerAccess, isRecordOwner, sanitizeConsultantRecord } from '@/lib/privacy';
 import { validateAndNormalizeImageFields } from '@/lib/imageUtils';
 
@@ -108,6 +113,11 @@ export async function PUT(
     const imageValidation = validateAndNormalizeImageFields(safeUpdate, ['logo_url']);
     if (!imageValidation.ok) {
       return NextResponse.json({ error: imageValidation.error }, { status: 400 });
+    }
+
+    const urlValidation = validateExternalUrlFields(safeUpdate, ['website_url']);
+    if (!urlValidation.ok) {
+      return NextResponse.json({ error: urlValidation.error }, { status: 400 });
     }
 
     const updatedConsultant = await Consultant.findByIdAndUpdate(

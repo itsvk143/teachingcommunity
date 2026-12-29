@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import ContactRevealCard from '@/components/ContactRevealCard';
 import ReviewSection from '@/components/ReviewSection';
+import { isSafeHttpUrl } from '@/lib/imageUtils';
 import {
   MapPin, Phone, Globe, User, CheckCircle, Mail, Award, BookOpen, Users,
   Building, Star, Download, Edit, Banknote, Clock, Share2, Heart,
@@ -63,8 +64,8 @@ export default function CoachingProfileView({ coaching, canEdit }) {
         )}
       </div>
 
-      {coaching.enquiry_link && (
-        <a href={coaching.enquiry_link} target="_blank" className="mt-8 block w-full py-4 bg-slate-900 hover:bg-slate-800 text-white font-bold text-center rounded-2xl shadow-[0_4px_14px_0_rgb(0,0,0,0.2)] hover:shadow-[0_6px_20px_rgba(0,0,0,0.23)] transition-all transform hover:-translate-y-0.5 active:scale-95">
+      {isSafeHttpUrl(coaching.enquiry_link) && (
+        <a href={coaching.enquiry_link.trim()} target="_blank" rel="noopener noreferrer" className="mt-8 block w-full py-4 bg-slate-900 hover:bg-slate-800 text-white font-bold text-center rounded-2xl shadow-[0_4px_14px_0_rgb(0,0,0,0.2)] hover:shadow-[0_6px_20px_rgba(0,0,0,0.23)] transition-all transform hover:-translate-y-0.5 active:scale-95">
           Enquire Now
         </a>
       )}
@@ -132,8 +133,8 @@ export default function CoachingProfileView({ coaching, canEdit }) {
                   <MapPin className="w-4 h-4 text-gray-400" />
                   <span>{address || "Location not provided"}</span>
                 </div>
-                {coaching.website_url && (
-                  <a href={coaching.website_url} target="_blank" className="flex items-center gap-1.5 text-blue-600 hover:underline">
+                {isSafeHttpUrl(coaching.website_url) && (
+                  <a href={coaching.website_url.trim()} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1.5 text-blue-600 hover:underline">
                     <Globe className="w-4 h-4" />
                     <span>Visit Website</span>
                   </a>
@@ -435,8 +436,8 @@ export default function CoachingProfileView({ coaching, canEdit }) {
             )}
 
             {/* Download Brochure */}
-            {coaching.brochure_pdf_url && (
-              <a href={coaching.brochure_pdf_url} target="_blank" className="flex items-center justify-center gap-2 w-full py-4 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 hover:text-indigo-800 font-bold tracking-wide rounded-2xl transition-all">
+            {isSafeHttpUrl(coaching.brochure_pdf_url) && (
+              <a href={coaching.brochure_pdf_url.trim()} target="_blank" rel="noopener noreferrer" className="flex items-center justify-center gap-2 w-full py-4 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 hover:text-indigo-800 font-bold tracking-wide rounded-2xl transition-all">
                 <Download className="w-5 h-5" /> Download Brochure
               </a>
             )}

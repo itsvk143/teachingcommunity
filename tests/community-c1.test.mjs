@@ -51,20 +51,22 @@ const privacyMocks = {
     DISCUSSION_REPORT_REASONS: ['spam', 'harassment', 'misinformation', 'off_topic', 'pii_exposure', 'other'],
     MAX_REPORTS_PER_TARGET: 25,
   },
-  '@/lib/privacy': {
-    checkEndpointRateLimit(key, maxRequests, windowMs) {
+  '@/lib/rateLimit': {
+    async checkSharedRateLimitWithMeta(key, maxRequests, windowMs) {
       const now = Date.now();
       const entry = rateBuckets.get(key);
       if (!entry || now > entry.resetAt) {
         rateBuckets.set(key, { count: 1, resetAt: now + windowMs });
-        return true;
+        return { allowed: true, remaining: maxRequests - 1, retryAfterSeconds: Math.ceil(windowMs / 1000) };
       }
-      if (entry.count >= maxRequests) return false;
+      if (entry.count >= maxRequests) {
+        return { allowed: false, remaining: 0, retryAfterSeconds: Math.ceil(windowMs / 1000) };
+      }
       entry.count += 1;
-      return true;
+      return { allowed: true, remaining: maxRequests - entry.count, retryAfterSeconds: Math.ceil(windowMs / 1000) };
     },
-    getClientIp(req) {
-      return req.headers.get('x-forwarded-for') || '127.0.0.1';
+    getRequestClientIp(req) {
+      return req.headers.get('x-vercel-forwarded-for') || req.headers.get('x-forwarded-for') || '127.0.0.1';
     },
   },
 };
@@ -232,9 +234,9 @@ test('C1.3: Payload size limits, field length bounds & rate limits reject invali
   rateBuckets.clear();
   const fakeReq = new Request('http://localhost/api/discussions');
   for (let i = 0; i < DISCUSSION_LIMITS.RATE_LIMITS.create.maxRequests; i++) {
-    assert.equal(enforceDiscussionRateLimit('create', fakeReq, 'burst-user'), true);
+    assert.equal(await enforceDiscussionRateLimit('create', fakeReq, 'burst-user'), true);
   }
-  assert.equal(enforceDiscussionRateLimit('create', fakeReq, 'burst-user'), false);
+  assert.equal(await enforceDiscussionRateLimit('create', fakeReq, 'burst-user'), false);
 });
 
 test('C1.4: Discussion routes and SSR enforce central serialization, limits & safe errors', () => {

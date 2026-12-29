@@ -9,6 +9,7 @@ import {
   pickAllowedFields,
   requireAuth,
   upgradeUserRoleSafely,
+  validateExternalUrlFields,
 } from '@/lib/security';
 import { getViewerAccess, sanitizeCoachingRecord } from '@/lib/privacy';
 import { validateAndNormalizeImageFields } from '@/lib/imageUtils';
@@ -177,6 +178,11 @@ export async function POST(req: Request) {
     );
     if (!imageValidation.ok) {
       return NextResponse.json({ error: imageValidation.error }, { status: 400 });
+    }
+
+    const urlValidation = validateExternalUrlFields(safeData, ['website_url', 'enquiry_link']);
+    if (!urlValidation.ok) {
+      return NextResponse.json({ error: urlValidation.error }, { status: 400 });
     }
 
     if (!safeData.phone_primary && typeof body.phone === 'string') {
