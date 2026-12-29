@@ -166,6 +166,8 @@ const NonTeacherSchema = new mongoose.Schema(
   }
 );
 
+NonTeacherSchema.index({ createdAt: -1 });
+
 NonTeacherSchema.pre('save', async function (next) {
   if (!this.unique_id) {
     try {

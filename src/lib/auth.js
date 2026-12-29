@@ -3,6 +3,7 @@ import CredentialsProvider from "next-auth/providers/credentials";
 import User from "../model/User";
 import dbConnect from "./dbConnect";
 import bcrypt from "bcryptjs";
+import { checkSharedRateLimit, getRequestClientIp } from "./rateLimit";
 
 export const PERSISTENT_SESSION_MAX_AGE = 30 * 24 * 60 * 60; // 30 days
 export const SHORT_SESSION_MAX_AGE = 12 * 60 * 60; // 12 hours for shared-device login
@@ -35,7 +36,7 @@ export const authOptions = {
         rememberMe: { label: "Keep me signed in", type: "text" },
       },
 
-      async authorize(credentials) {
+      async authorize(credentials, req) {
         if (!credentials?.email || !credentials?.password) {
           throw new Error("Email and password are required");
         }
@@ -43,6 +44,15 @@ export const authOptions = {
         const normalizedEmail = credentials.email.trim().toLowerCase();
         if (!normalizedEmail) {
           throw new Error("Invalid email or password");
+        }
+
+        const clientIp = getRequestClientIp(req);
+        const [ipAllowed, emailAllowed] = await Promise.all([
+          checkSharedRateLimit(`login:ip:${clientIp}`, 25, 15 * 60_000),
+          checkSharedRateLimit(`login:email:${normalizedEmail}`, 10, 15 * 60_000),
+        ]);
+        if (!ipAllowed || !emailAllowed) {
+          throw new Error("Too many login attempts. Please try again later.");
         }
 
         await dbConnect();
@@ -77,6 +87,7 @@ export const authOptions = {
           name: user.name,
           email: user.email.toLowerCase(),
           role: user.role,
+          emailVerified: user.emailVerified !== false,
           rememberMe: credentials?.rememberMe !== "false",
         };
       },
@@ -123,9 +134,23 @@ export const authOptions = {
               name: user.name,
               email,
               role: "user",
+              emailVerified: true,
+              emailVerifiedAt: new Date(),
             });
           } else if (isUserSuspended(existingUser)) {
             return false;
+          } else if (existingUser.emailVerified === false) {
+            await User.updateOne(
+              { _id: existingUser._id },
+              {
+                $set: {
+                  emailVerified: true,
+                  emailVerifiedAt: new Date(),
+                  verificationTokenHash: null,
+                  verificationTokenExpiresAt: null,
+                },
+              }
+            );
           }
 
           return true;
@@ -143,6 +168,7 @@ export const authOptions = {
       if (user) {
         token.role = user.role;
         token.id = user.id || user._id;
+        token.emailVerified = user.emailVerified !== false;
         const rememberMe = user.rememberMe !== false;
         token.rememberMe = rememberMe;
         token.expired = false;
@@ -166,13 +192,13 @@ export const authOptions = {
           await dbConnect();
           const normalizedEmail = token.email.trim().toLowerCase();
           let dbUser = await User.findOne({ email: normalizedEmail })
-            .select("role isSuspended suspensionEndDate")
+            .select("role isSuspended suspensionEndDate emailVerified")
             .lean();
           if (!dbUser) {
             dbUser = await User.findOne({
               email: new RegExp(`^${escapeEmailRegex(normalizedEmail)}$`, "i"),
             })
-              .select("role isSuspended suspensionEndDate")
+              .select("role isSuspended suspensionEndDate emailVerified")
               .lean();
           }
 
@@ -184,6 +210,8 @@ export const authOptions = {
             }
             token.role = dbUser.role;
             token.id = dbUser._id.toString();
+            // Legacy User records without emailVerified remain verified seamlessly
+            token.emailVerified = dbUser.emailVerified !== false;
           }
         } catch (error) {
           console.error("Error in JWT callback (DB fetch):", error);
@@ -201,6 +229,7 @@ export const authOptions = {
       if (session.user) {
         session.user.id = token.id;
         session.user.role = token.role;
+        session.user.emailVerified = token.emailVerified !== false;
         session.rememberMe = token.rememberMe !== false;
       }
       return session;

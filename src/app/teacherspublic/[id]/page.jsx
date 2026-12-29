@@ -11,6 +11,9 @@ import StudentProfile from '@/model/StudentProfile';
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { getViewerAccess, sanitizeTeacherDetail } from '@/lib/privacy';
+import { getSiteUrl } from '@/lib/siteUrl';
+import { buildPersonJsonLd } from '@/lib/jsonLd';
+import JsonLd from '@/components/JsonLd';
 
 export const dynamic = 'force-dynamic';
 
@@ -103,11 +106,19 @@ export default async function TeacherProfilePage(props) {
     }
   }
 
+  const siteUrl = getSiteUrl();
+  const personJsonLd = buildPersonJsonLd(teacher, {
+    url: `${siteUrl}/teacherspublic/${teacher._id}`,
+  });
+
   return (
-    <div className="min-h-screen bg-gray-50 flex items-center justify-center py-8">
-      <div className="w-full max-w-7xl mx-auto px-4">
-        <TeacherProfileView teacher={teacher} canViewSalary={canViewSalary} canMessage={canMessage} />
+    <>
+      <JsonLd data={personJsonLd} />
+      <div className="min-h-screen bg-gray-50 flex items-center justify-center py-8">
+        <div className="w-full max-w-7xl mx-auto px-4">
+          <TeacherProfileView teacher={teacher} canViewSalary={canViewSalary} canMessage={canMessage} />
+        </div>
       </div>
-    </div>
+    </>
   );
 }

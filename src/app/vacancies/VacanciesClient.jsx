@@ -1,13 +1,16 @@
 'use client';
 
-import { useEffect, useState, useDeferredValue } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Briefcase, MapPin, Building2, Clock, Plus, X, Search, Filter, Loader2 } from 'lucide-react';
+import { Briefcase, Bookmark, MapPin, Building2, Plus, X, Search, Filter, Loader2 } from 'lucide-react';
 import { useSession } from 'next-auth/react';
 import { indianCities } from '@/lib/indianCities';
 import { TEACHING_CATEGORIES } from '@/utils/teachingCategories';
 import MultiSelect from '@/components/ui/MultiSelect';
+import { useServerDirectory } from '@/hooks/useServerDirectory';
+import PaginationBar from '@/components/ui/PaginationBar';
+import toast from 'react-hot-toast';
 
 const NON_TEACHING_ROLES = [
   "Principal", "Vice Principal", "Academic Coordinator", "Administrator",
@@ -19,16 +22,33 @@ const NON_TEACHING_ROLES = [
 ];
 
 // Card Component
-const VacancyCard = ({ job }) => (
+const VacancyCard = ({ job, isSaved = false, onToggleSave }) => (
   <div className="bg-white rounded-xl shadow-sm hover:shadow-md transition-shadow duration-300 border border-gray-100 overflow-hidden flex flex-col h-full group">
     <div className="p-6 flex-grow">
-      <div className="flex justify-between items-start mb-4">
+      <div className="flex justify-between items-start mb-4 gap-2">
         <div className="w-12 h-12 bg-blue-50 rounded-lg flex items-center justify-center text-blue-600 font-bold text-xl group-hover:bg-blue-600 group-hover:text-white transition-colors">
           {job.companyName.charAt(0).toUpperCase()}
         </div>
-        <span className="px-3 py-1 bg-green-50 text-green-700 text-xs font-medium rounded-full border border-green-100">
-          {job.jobType}
-        </span>
+        <div className="flex items-center gap-2">
+          <span className="px-3 py-1 bg-green-50 text-green-700 text-xs font-medium rounded-full border border-green-100">
+            {job.jobType}
+          </span>
+          {onToggleSave && (
+            <button
+              type="button"
+              onClick={() => onToggleSave(job._id)}
+              aria-label={isSaved ? 'Remove saved job' : 'Save job'}
+              title={isSaved ? 'Saved' : 'Save Job'}
+              className={`p-1.5 rounded-lg border transition ${
+                isSaved
+                  ? 'bg-amber-50 border-amber-200 text-amber-600'
+                  : 'bg-white border-gray-200 text-gray-400 hover:text-amber-600 hover:border-amber-200'
+              }`}
+            >
+              <Bookmark className={`w-4 h-4 ${isSaved ? 'fill-amber-500 text-amber-500' : ''}`} />
+            </button>
+          )}
+        </div>
       </div>
 
       <h3 className="text-xl font-bold text-gray-800 mb-1 line-clamp-1">{job.jobTitle}</h3>
@@ -98,17 +118,84 @@ const VacancyCard = ({ job }) => (
   </div>
 );
 
-export default function VacanciesClient({ initialVacancies }) {
+const DEFAULT_VACANCY_FILTERS = {
+  search: '',
+  category: 'Teaching',
+  state: '',
+  city: '',
+  company: '',
+  subject: '',
+  experience: '',
+  salary: '',
+  exam: '',
+};
+
+const ITEMS_PER_PAGE = 9;
+const EXTRA_VACANCY_PARAMS = { paginated: '1' };
+
+export default function VacanciesClient({
+  initialVacancies = [],
+  initialPagination = null,
+  initialFilters = null,
+  unauthorized = false,
+}) {
   const router = useRouter();
-  const [vacancies, setVacancies] = useState(initialVacancies || []);
-  const [loading, setLoading] = useState(false);
   const [showForm, setShowForm] = useState(false);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [viewCategory, setViewCategory] = useState('Teaching'); // 'Teaching' | 'Non-Teaching'
   const { data: session, status, update } = useSession();
 
   const allowedToPost = session?.user && ['school', 'coaching', 'consultant', 'admin', 'hr'].includes(session.user.role);
-  const isRegisteredUser = session?.user && ['teacher', 'non-teacher', 'school', 'coaching', 'consultant', 'admin', 'hr'].includes(session.user.role);
+  const isRegisteredUser =
+    !unauthorized &&
+    session?.user &&
+    ['teacher', 'non-teacher', 'school', 'coaching', 'consultant', 'admin', 'hr'].includes(session.user.role);
+
+  const [showFilters, setShowFilters] = useState(
+    Boolean(
+      initialFilters?.state ||
+        initialFilters?.city ||
+        initialFilters?.subject ||
+        initialFilters?.experience ||
+        initialFilters?.salary ||
+        initialFilters?.exam
+    )
+  );
+
+  const {
+    items: paginatedVacancies,
+    total: totalResults,
+    totalPages,
+    currentPage,
+    pageInput,
+    setPageInput,
+    pageError,
+    setPageError,
+    filters,
+    isLoading: loading,
+    applyFilters,
+    navigateToPage,
+    handleGoToPageSubmit,
+    refresh: refreshVacancies,
+  } = useServerDirectory({
+    endpoint: '/api/vacancies',
+    responseKey: 'vacancies',
+    itemsPerPage: ITEMS_PER_PAGE,
+    initialItems: initialVacancies,
+    initialPagination,
+    initialFilters: initialFilters || DEFAULT_VACANCY_FILTERS,
+    defaultFilters: DEFAULT_VACANCY_FILTERS,
+    extraParams: EXTRA_VACANCY_PARAMS,
+    enabled: Boolean(isRegisteredUser),
+  });
+
+  const viewCategory = filters.category || 'Teaching';
+  const searchTerm = filters.search || '';
+
+  const setViewCategory = (nextCat) => {
+    applyFilters(
+      (prev) => ({ ...prev, category: nextCat, subject: '', exam: '' }),
+      { debounce: false }
+    );
+  };
 
   const [form, setForm] = useState({
     jobTitle: '',
@@ -138,39 +225,60 @@ export default function VacanciesClient({ initialVacancies }) {
     }
   });
 
-  const [showFilters, setShowFilters] = useState(false);
-  const [filters, setFilters] = useState({
-    state: '',
-    city: '',
-    company: '',
-    experience: '',
-    salary: '',
-    subject: '',
-    exam: ''
-  });
-
-  const [currentPage, setCurrentPage] = useState(1);
-  const ITEMS_PER_PAGE = 9;
-
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [filters, searchTerm, viewCategory]);
-
-  const fetchVacancies = async () => {
-    try {
-      const res = await fetch('/api/vacancies');
-      const data = await res.json();
-      setVacancies(Array.isArray(data) ? data : []);
-    } catch (error) {
-      console.error('Failed to fetch vacancies', error);
-      setVacancies([]);
-    } finally {
-      setLoading(false);
-    }
+  const fetchVacancies = () => {
+    refreshVacancies();
   };
 
   const [syncingRole, setSyncingRole] = useState(false);
   const [needsRelogin, setNeedsRelogin] = useState(false);
+  const [savedVacancyIds, setSavedVacancyIds] = useState(() => new Set());
+
+  useEffect(() => {
+    if (!isRegisteredUser) return;
+    let cancelled = false;
+    fetch('/api/saved?itemType=vacancy&idsOnly=1')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && Array.isArray(data?.ids)) {
+          setSavedVacancyIds(new Set(data.ids));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isRegisteredUser]);
+
+  const handleToggleSaveVacancy = async (vacancyId) => {
+    const idStr = String(vacancyId);
+    const alreadySaved = savedVacancyIds.has(idStr);
+    try {
+      if (alreadySaved) {
+        const res = await fetch(
+          `/api/saved?itemType=vacancy&itemId=${encodeURIComponent(idStr)}`,
+          { method: 'DELETE' }
+        );
+        if (!res.ok) throw new Error('Failed to remove bookmark');
+        setSavedVacancyIds((prev) => {
+          const next = new Set(prev);
+          next.delete(idStr);
+          return next;
+        });
+        toast.success('Removed from Saved Jobs');
+      } else {
+        const res = await fetch('/api/saved', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ itemType: 'vacancy', itemId: idStr }),
+        });
+        if (!res.ok) throw new Error('Failed to save job');
+        setSavedVacancyIds((prev) => new Set([...prev, idStr]));
+        toast.success('Job saved to your dashboard');
+      }
+    } catch (err) {
+      toast.error(err.message || 'Could not update bookmark');
+    }
+  };
 
   // Initial vacancies are loaded via Server Component, so we don't fetch on mount.
 
@@ -301,7 +409,7 @@ export default function VacanciesClient({ initialVacancies }) {
   // Handle Filter State Change
   const handleFilterStateChange = (e) => {
     const newState = e.target.value;
-    setFilters({ ...filters, state: newState, city: '' });
+    applyFilters((prev) => ({ ...prev, state: newState, city: '' }), { debounce: false });
   };
 
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -322,7 +430,7 @@ export default function VacanciesClient({ initialVacancies }) {
       }
 
       const resData = await res.json();
-      alert(resData.message || 'Vacancy submitted successfully');
+      toast.success(resData.message || 'Vacancy submitted successfully');
 
       setForm({
         jobTitle: '',
@@ -354,7 +462,7 @@ export default function VacanciesClient({ initialVacancies }) {
       setShowForm(false);
       fetchVacancies(); // Refresh list
     } catch (error) {
-      alert(error.message);
+      toast.error(error.message);
     } finally {
       setIsSubmitting(false);
     }
@@ -384,61 +492,11 @@ export default function VacanciesClient({ initialVacancies }) {
 
   // Handle Filter Change
   const handleFilterChange = (e) => {
-    setFilters({ ...filters, [e.target.name]: e.target.value });
+    const { name, value } = e.target;
+    applyFilters((prev) => ({ ...prev, [name]: value }), {
+      debounce: name === 'company',
+    });
   };
-
-  const deferredSearchTerm = useDeferredValue(searchTerm);
-  const deferredFilters = useDeferredValue(filters);
-
-  // Filter vacancies
-  const filteredVacancies = vacancies.filter(job => {
-    // Global Search
-    const matchesSearch =
-      deferredSearchTerm === '' ||
-      job.jobTitle.toLowerCase().includes(deferredSearchTerm.toLowerCase()) ||
-      job.companyName.toLowerCase().includes(deferredSearchTerm.toLowerCase()) ||
-      job.location.toLowerCase().includes(deferredSearchTerm.toLowerCase()) ||
-      (job.city && job.city.toLowerCase().includes(deferredSearchTerm.toLowerCase())) ||
-      (job.state && job.state.toLowerCase().includes(deferredSearchTerm.toLowerCase()));
-
-    // Advanced Filters
-    const matchesState = deferredFilters.state === '' || (job.state && job.state === deferredFilters.state);
-    const matchesCity = deferredFilters.city === '' || (job.city && job.city.toLowerCase().includes(deferredFilters.city.toLowerCase()));
-    const matchesCompany = deferredFilters.company === '' || job.companyName.toLowerCase().includes(deferredFilters.company.toLowerCase());
-    // For array matches: if filter isn't empty, check if array contains exactly that string or matches partially
-    const matchesSubject = deferredFilters.subject === '' || (job.subject && job.subject.toLowerCase().includes(deferredFilters.subject.toLowerCase()));
-
-    const matchesExam = deferredFilters.exam === '' || (() => {
-      // In the filter panel, user selects ONE exam to filter by (filters.exam is a string)
-      // We check if the job.exam array contains this string (or if job.subject contains it, via the mapped allowed logic)
-
-      let allowedSubjects = [];
-      Object.values(TEACHING_CATEGORIES).forEach(category => {
-        const found = category.exam_subject_map?.find(e => e.exam_name === deferredFilters.exam);
-        if (found) allowedSubjects = [...allowedSubjects, ...found.subjects];
-      });
-
-      // Also check if the job explicitly lists this exam in its array
-      const directlyMatchesExam = Array.isArray(job.exam) ? job.exam.includes(deferredFilters.exam) : false;
-
-      return directlyMatchesExam || (job.subject && allowedSubjects.some(sub =>
-        job.subject.toLowerCase().includes(sub.toLowerCase()) || sub.toLowerCase().includes(job.subject.toLowerCase())
-      ));
-    })();
-
-
-
-    const matchesExperience = deferredFilters.experience === '' || job.experience === deferredFilters.experience;
-    const matchesSalary = deferredFilters.salary === '' || job.salary === deferredFilters.salary;
-
-    // Category Filter
-    const matchesCategory = job.vacancyCategory ? job.vacancyCategory === viewCategory : (viewCategory === 'Teaching'); // Default to Teaching if undefined
-
-    return matchesCategory && matchesSearch && matchesState && matchesCity && matchesCompany && matchesSubject && matchesExperience && matchesSalary && matchesExam;
-  });
-
-  const totalPages = Math.ceil(filteredVacancies.length / ITEMS_PER_PAGE) || 1;
-  const paginatedVacancies = filteredVacancies.slice((currentPage - 1) * ITEMS_PER_PAGE, currentPage * ITEMS_PER_PAGE);
 
   // Generate format options
   const lpaSalaryOptions = Array.from({ length: 200 }, (_, i) => `${i + 1} LPA`);
@@ -511,7 +569,9 @@ export default function VacanciesClient({ initialVacancies }) {
             placeholder="Search by job title, company, or location..."
             className="w-full py-4 pl-12 pr-4 rounded-full text-gray-800 focus:outline-none focus:ring-4 focus:ring-blue-500/30 shadow-lg"
             value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
+            onChange={(e) =>
+              applyFilters((prev) => ({ ...prev, search: e.target.value }), { debounce: true })
+            }
           />
           <Search className="absolute left-4 top-1/2 transform -translate-y-1/2 text-gray-400 w-5 h-5" />
         </div>
@@ -600,7 +660,15 @@ export default function VacanciesClient({ initialVacancies }) {
                       {POPULAR_EXAMS.map(exam => (
                         <button
                           key={exam.key}
-                          onClick={() => setFilters({ ...filters, exam: filters.exam === exam.key ? '' : exam.key })}
+                          onClick={() =>
+                            applyFilters(
+                              (prev) => ({
+                                ...prev,
+                                exam: prev.exam === exam.key ? '' : exam.key,
+                              }),
+                              { debounce: false }
+                            )
+                          }
                           className={`px-3 py-1 rounded-full text-xs font-medium border transition-colors ${filters.exam === exam.key
                             ? 'bg-purple-600 text-white border-purple-600'
                             : 'bg-white text-gray-600 border-gray-200 hover:border-purple-300 hover:text-purple-600'
@@ -619,7 +687,7 @@ export default function VacanciesClient({ initialVacancies }) {
         {/* Action Bar */}
         <div className="flex justify-between items-center mb-8">
           <h2 className="text-2xl font-bold text-gray-800">
-            Scanning {filteredVacancies.length} Opportunities
+            Scanning {totalResults} Opportunities
           </h2>
           {allowedToPost && (
             <button
@@ -983,32 +1051,34 @@ export default function VacanciesClient({ initialVacancies }) {
           <>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
               {paginatedVacancies.map((job) => (
-                <VacancyCard key={job._id} job={job} />
+                <VacancyCard
+                  key={job._id}
+                  job={job}
+                  isSaved={savedVacancyIds.has(String(job._id))}
+                  onToggleSave={handleToggleSaveVacancy}
+                />
               ))}
             </div>
 
             {/* Pagination Controls */}
-            {filteredVacancies.length > ITEMS_PER_PAGE && (
-              <div className="flex justify-center items-center gap-4 mt-12 bg-white px-6 py-4 rounded-xl shadow-sm border border-gray-100 max-w-md mx-auto">
-                <button
-                  onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
-                  disabled={currentPage === 1}
-                  className="px-4 py-2 font-medium bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 disabled:opacity-50 transition-colors"
-                >
-                  Previous
-                </button>
-                <span className="font-semibold text-gray-700">
-                  Page {currentPage} of {totalPages}
-                </span>
-                <button
-                  onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
-                  disabled={currentPage === totalPages}
-                  className="px-4 py-2 font-medium bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 disabled:opacity-50 transition-colors"
-                >
-                  Next
-                </button>
-              </div>
-            )}
+            <div className="mt-12">
+              <PaginationBar
+                currentPage={currentPage}
+                totalPages={totalPages}
+                totalResults={totalResults}
+                itemsPerPage={ITEMS_PER_PAGE}
+                onNavigate={navigateToPage}
+                pageInput={pageInput}
+                onPageInputChange={(val) => {
+                  setPageInput(val);
+                  if (pageError) setPageError('');
+                }}
+                onGoToPageSubmit={handleGoToPageSubmit}
+                pageError={pageError}
+                inputId="vacancies-directory-page-input"
+                ariaLabel="Vacancies Directory Pagination"
+              />
+            </div>
           </>
         ) : (
           <div className="text-center py-20 bg-white rounded-xl shadow-sm border border-dashed border-gray-300">

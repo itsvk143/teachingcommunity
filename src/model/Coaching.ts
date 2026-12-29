@@ -302,6 +302,8 @@ const CoachingSchema = new mongoose.Schema(
   }
 );
 
+CoachingSchema.index({ is_approved: 1, createdAt: -1 });
+
 CoachingSchema.pre('save', async function (next) {
   if (!this.unique_id) {
     try {

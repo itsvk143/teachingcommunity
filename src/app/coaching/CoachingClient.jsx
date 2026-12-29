@@ -1,6 +1,5 @@
 'use client';
 
-import { useEffect, useState, useDeferredValue } from 'react';
 import Link from 'next/link';
 import { useSession } from 'next-auth/react';
 import { Search, MapPin, Filter, X, BookOpen, GraduationCap } from 'lucide-react';
@@ -8,6 +7,8 @@ import ContactReveal from '@/components/ContactReveal';
 import { COACHING_CATEGORIES } from '@/utils/coachingCategories';
 import { STATE_OPTIONS, CITIES_BY_STATE } from '@/utils/indianCities';
 import { normalizeImageUrl } from '@/lib/imageUtils';
+import { useServerDirectory } from '@/hooks/useServerDirectory';
+import PaginationBar from '@/components/ui/PaginationBar';
 
 // Extract Unique Exams and Courses for Filters
 const ALL_EXAMS = Array.from(new Set(
@@ -20,79 +21,57 @@ const ALL_COURSES = Array.from(new Set(
   )
 )).sort();
 
-export default function CoachingClient({ initialCoachings }) {
+const DEFAULT_FILTERS = {
+  name: '',
+  state: '',
+  city: '',
+  exam: '',
+  course: ''
+};
+
+const ITEMS_PER_PAGE = 20;
+const EXTRA_QUERY_PARAMS = { paginated: '1' };
+
+export default function CoachingClient({
+  initialCoachings = [],
+  initialPagination = null,
+  initialFilters = null,
+}) {
   const { data: session } = useSession();
-  const [coachings, setCoachings] = useState(initialCoachings || []);
-  const [filtered, setFiltered] = useState(initialCoachings || []);
-  const [loading, setLoading] = useState(false);
-  const [currentPage, setCurrentPage] = useState(1);
-  const ITEMS_PER_PAGE = 20;
 
-  // Filter States
-  const [filters, setFilters] = useState({
-    name: '',
-    state: '',
-    city: '',
-    exam: '',
-    course: ''
+  const {
+    items: paginatedCoachings,
+    total: totalResults,
+    totalPages,
+    currentPage,
+    pageInput,
+    setPageInput,
+    pageError,
+    setPageError,
+    filters,
+    isLoading: loading,
+    applyFilters,
+    clearFilters,
+    navigateToPage,
+    handleGoToPageSubmit,
+  } = useServerDirectory({
+    endpoint: '/api/coaching',
+    responseKey: 'coachings',
+    itemsPerPage: ITEMS_PER_PAGE,
+    initialItems: initialCoachings,
+    initialPagination,
+    initialFilters: initialFilters || DEFAULT_FILTERS,
+    defaultFilters: DEFAULT_FILTERS,
+    extraParams: EXTRA_QUERY_PARAMS,
   });
-  const deferredFilters = useDeferredValue(filters);
-  // Filtering Logic
-  useEffect(() => {
-    let result = coachings;
-
-    // 1. Name Search
-    if (deferredFilters.name) {
-      const lowerName = deferredFilters.name.toLowerCase();
-      result = result.filter(c =>
-        (c.name || c.instituteName)?.toLowerCase().includes(lowerName) ||
-        (c.brand_name)?.toLowerCase().includes(lowerName)
-      );
-    }
-
-    // 2. State Filter
-    if (deferredFilters.state) {
-      result = result.filter(c => c.state === deferredFilters.state);
-    }
-
-    // 3. City Filter
-    if (deferredFilters.city) {
-      // Allow exact match or if the city string contains the filter (for dirty data)
-      result = result.filter(c => c.city === deferredFilters.city || c.location?.includes(deferredFilters.city));
-    }
-
-    // 4. Exam Filter (Check if selected exam is in the institute's exam_types array)
-    if (deferredFilters.exam) {
-      result = result.filter(c =>
-        c.exam_types?.some(e => e === deferredFilters.exam) ||
-        (typeof c.exam_types === 'string' && c.exam_types.includes(deferredFilters.exam)) // Legacy support
-      );
-    }
-
-    // 5. Course Filter (Check if selected course is in courses_offered)
-    if (deferredFilters.course) {
-      result = result.filter(c =>
-        c.courses_offered?.some(course => course === deferredFilters.course)
-      );
-    }
-
-    setFiltered(result);
-  }, [deferredFilters, coachings]);
 
   // Handlers
   const handleFilterChange = (e) => {
     const { name, value } = e.target;
-    setFilters(prev => {
-      // If state changes, reset city
+    applyFilters((prev) => {
       if (name === 'state') return { ...prev, state: value, city: '' };
       return { ...prev, [name]: value };
-    });
-    setCurrentPage(1);
-  };
-
-  const clearFilters = () => {
-    setFilters({ name: '', state: '', city: '', exam: '', course: '' });
-    setCurrentPage(1);
+    }, { debounce: name === 'name' });
   };
 
   return (
@@ -129,8 +108,8 @@ export default function CoachingClient({ initialCoachings }) {
             <h2 className="font-semibold text-gray-700 flex items-center gap-2">
               <Filter className="w-4 h-4 text-blue-500" /> Filters
             </h2>
-            {(filters.name || filters.state || filters.exam || filters.course) && (
-              <button onClick={clearFilters} className="text-sm text-red-500 hover:underline flex items-center gap-1">
+            {(filters.name || filters.state || filters.city || filters.exam || filters.course) && (
+              <button onClick={() => clearFilters()} className="text-sm text-red-500 hover:underline flex items-center gap-1">
                 <X className="w-3 h-3" /> Clear All
               </button>
             )}
@@ -217,12 +196,6 @@ export default function CoachingClient({ initialCoachings }) {
             <p className="text-gray-500">Loading directory...</p>
           </div>
         ) : (() => {
-          const totalPages = Math.ceil(filtered.length / ITEMS_PER_PAGE);
-          const paginatedCoachings = filtered.slice(
-            (currentPage - 1) * ITEMS_PER_PAGE,
-            currentPage * ITEMS_PER_PAGE
-          );
-
           const userRole = session?.user?.role;
           const userEmail = session?.user?.email;
           const canViewPrivate = userRole === 'admin' || userRole === 'hr' || userRole === 'coaching' || userRole === 'school';
@@ -230,7 +203,7 @@ export default function CoachingClient({ initialCoachings }) {
           return (
             <div className="flex flex-col space-y-6">
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                {filtered.length > 0 ? (
+                {totalResults > 0 && paginatedCoachings.length > 0 ? (
                   paginatedCoachings.map((coaching) => {
                     const name = coaching.name || coaching.instituteName;
                     const owner = coaching.contact_person_name || coaching.ownerName || "Access Restricted";
@@ -329,7 +302,7 @@ export default function CoachingClient({ initialCoachings }) {
                     <h3 className="text-lg font-bold text-gray-900">No institutes found</h3>
                     <p className="text-gray-500 mt-2">Try adjusting your filters or search terms.</p>
                     <button
-                      onClick={clearFilters}
+                      onClick={() => clearFilters()}
                       className="mt-4 text-blue-600 font-medium hover:underline"
                     >
                       Clear all filters
@@ -339,35 +312,22 @@ export default function CoachingClient({ initialCoachings }) {
               </div>
 
               {/* Pagination UI */}
-              {totalPages > 1 && (
-                <div className="flex items-center justify-between px-4 py-3 bg-white border border-gray-100 rounded-2xl shadow-sm sm:px-6">
-                  <div className="hidden sm:flex-1 sm:flex sm:items-center sm:justify-between">
-                    <div>
-                      <p className="text-sm text-gray-700">
-                        Showing <span className="font-medium">{(currentPage - 1) * ITEMS_PER_PAGE + 1}</span> to <span className="font-medium">{Math.min(currentPage * ITEMS_PER_PAGE, filtered.length)}</span> of <span className="font-medium">{filtered.length}</span> results
-                      </p>
-                    </div>
-                    <div>
-                      <nav className="relative z-0 inline-flex rounded-md shadow-sm space-x-2" aria-label="Pagination">
-                        <button
-                          onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
-                          disabled={currentPage === 1}
-                          className="relative inline-flex items-center px-4 py-2 border border-gray-300 bg-white text-sm font-medium text-gray-500 hover:bg-gray-50 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                        >
-                          Previous
-                        </button>
-                        <button
-                          onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
-                          disabled={currentPage === totalPages}
-                          className="relative inline-flex items-center px-4 py-2 border border-gray-300 bg-white text-sm font-medium text-gray-500 hover:bg-gray-50 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                        >
-                          Next
-                        </button>
-                      </nav>
-                    </div>
-                  </div>
-                </div>
-              )}
+              <PaginationBar
+                currentPage={currentPage}
+                totalPages={totalPages}
+                totalResults={totalResults}
+                itemsPerPage={ITEMS_PER_PAGE}
+                onNavigate={navigateToPage}
+                pageInput={pageInput}
+                onPageInputChange={(val) => {
+                  setPageInput(val);
+                  if (pageError) setPageError('');
+                }}
+                onGoToPageSubmit={handleGoToPageSubmit}
+                pageError={pageError}
+                inputId="coaching-directory-page-input"
+                ariaLabel="Coaching Directory Pagination"
+              />
             </div>
           );
         })()}

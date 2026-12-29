@@ -151,6 +151,8 @@ const TeacherSchema = new mongoose.Schema(
     previousInstitutes: { type: String, trim: true },
     previousEmployeeCodes: { type: String, trim: true }, // Optional
     ctc: { type: String, trim: true },
+    isImmediateAvailable: { type: Boolean, default: false },
+    noticePeriod: { type: String, trim: true, maxlength: 80 },
     boards: { type: [String], default: undefined },
     classLevels: { type: [String], default: undefined },
     skills: { type: [String], default: undefined },
@@ -197,7 +199,6 @@ const TeacherSchema = new mongoose.Schema(
     sequence: {
       type: Number,
       default: 0,
-      index: true,
     },
 
     unique_id: {
@@ -209,6 +210,9 @@ const TeacherSchema = new mongoose.Schema(
     timestamps: true,
   }
 );
+
+// Supports directory default pagination sort ({ sequence: 1, createdAt: 1 }) and max-sequence lookup on M0
+TeacherSchema.index({ sequence: 1, createdAt: 1 });
 
 TeacherSchema.pre('save', async function (next) {
   if (!this.unique_id) {

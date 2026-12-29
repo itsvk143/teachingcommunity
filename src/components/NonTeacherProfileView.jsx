@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 
 import { normalizeImageUrl } from '@/lib/imageUtils';
+import toast from 'react-hot-toast';
 
 const ensureAbsoluteUrl = (url) => {
   if (!url) return '#';
@@ -46,7 +47,7 @@ const NonTeacherProfileView = ({ profile, isAdmin = false, canMessage }) => {
   const handleSendMessage = async (e) => {
     e.preventDefault();
     if (!profile.email && !profile._id) {
-      alert("This profile cannot receive messages.");
+      toast.error("This profile cannot receive messages.");
       return;
     }
 
@@ -67,11 +68,11 @@ const NonTeacherProfileView = ({ profile, isAdmin = false, canMessage }) => {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to send message');
 
-      alert('Message sent successfully!');
+      toast.success('Message sent successfully!');
       setIsMessageModalOpen(false);
       setMessageForm({ subject: '', content: '' });
     } catch (error) {
-      alert(error.message);
+      toast.error(error.message || 'Failed to send message');
     } finally {
       setIsSending(false);
     }

@@ -4,7 +4,9 @@ import { signOut, useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import { useState, useEffect, useCallback, useRef } from "react";
 import dynamic from "next/dynamic";
-import { Briefcase, ChevronDown, GraduationCap, Building2, School, Users, LogOut, Plus, Pencil, Trash2, Home, BookOpen, Clock, MapPin, Mail, AlertCircle, RefreshCw } from "lucide-react";
+import { Briefcase, Bookmark, ChevronDown, GraduationCap, Building2, School, Users, LogOut, Plus, Pencil, Trash2, Home, BookOpen, Clock, MapPin, Mail, AlertCircle, RefreshCw } from "lucide-react";
+import toast from "react-hot-toast";
+import ConfirmDialog from "@/components/ui/ConfirmDialog";
 
 const ProfileViewSkeleton = () => (
   <div className="bg-white rounded-2xl border border-gray-100 p-6 animate-pulse space-y-4">
@@ -63,6 +65,11 @@ export default function Dashboard() {
   const [homeTuitions, setHomeTuitions] = useState([]);
   const [userVacancies, setUserVacancies] = useState([]);
   const [userApplications, setUserApplications] = useState([]);
+  const [savedItems, setSavedItems] = useState([]);
+  const [withdrawAppTarget, setWithdrawAppTarget] = useState(null);
+  const [withdrawBusy, setWithdrawBusy] = useState(false);
+  const [emailAlertsEnabled, setEmailAlertsEnabled] = useState(true);
+  const [emailAlertsBusy, setEmailAlertsBusy] = useState(false);
   const [profilesLoading, setProfilesLoading] = useState(true);
   const [activityLoading, setActivityLoading] = useState(true);
   const [sessionSlow, setSessionSlow] = useState(false);
@@ -73,6 +80,13 @@ export default function Dashboard() {
   const [retryProfilesTick, setRetryProfilesTick] = useState(0);
   const [retryActivityTick, setRetryActivityTick] = useState(0);
   const [applicationsExpanded, setApplicationsExpanded] = useState(false);
+  const [resendVerifyBusy, setResendVerifyBusy] = useState(false);
+  const [resendVerifyMsg, setResendVerifyMsg] = useState("");
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState("");
+  const [deletePassword, setDeletePassword] = useState("");
+  const [deleteError, setDeleteError] = useState("");
+  const [deleteBusy, setDeleteBusy] = useState(false);
 
   const userEmail = session?.user?.email || "";
   const userId = session?.user?.id || "";
@@ -276,6 +290,15 @@ export default function Dashboard() {
         setHomeTuitions(Array.isArray(data?.homeTuitions) ? data.homeTuitions : []);
         setUserVacancies(Array.isArray(data?.userVacancies) ? data.userVacancies : []);
         setUserApplications(Array.isArray(data?.userApplications) ? data.userApplications : []);
+        setSavedItems(Array.isArray(data?.savedItems) ? data.savedItems : []);
+
+        fetchWithTimeout('/api/user/account', controller.signal, 6000)
+          .then((prefs) => {
+            if (active && typeof prefs?.emailAlertsEnabled === 'boolean') {
+              setEmailAlertsEnabled(prefs.emailAlertsEnabled);
+            }
+          })
+          .catch(() => {});
       } catch (err) {
         if (!active || err?.name === "AbortError") return;
         console.error("Dashboard activity fetch failed:", err);
@@ -468,38 +491,64 @@ export default function Dashboard() {
                         </button>
                       </div>
                     ) : (
-                      userApplications.map((app) => (
-                        <div key={app._id} className="group bg-white rounded-xl border border-gray-100 hover:border-indigo-100 hover:shadow-md transition p-3.5 sm:p-4">
-                          <div className="flex justify-between items-start mb-1 gap-2">
-                            <h3 className="font-bold text-gray-800 text-sm truncate min-w-0 flex-1">
-                              {app.vacancyId ? app.vacancyId.jobTitle : 'Deleted Job'}
-                            </h3>
-                            <span className="px-2 py-0.5 rounded-[4px] text-[10px] font-bold uppercase tracking-wide shrink-0 bg-blue-50 text-blue-700">
-                              Applied
-                            </span>
-                          </div>
-                          <p className="text-xs text-gray-500 mb-2 truncate">
-                            {app.vacancyId ? app.vacancyId.companyName : 'Unknown Company'}
-                          </p>
+                      userApplications.map((app) => {
+                        const appStatus = app.status || 'Applied';
+                        const badgeClass =
+                          appStatus === 'Hired'
+                            ? 'bg-emerald-50 text-emerald-700'
+                            : appStatus === 'Interview'
+                              ? 'bg-amber-50 text-amber-800'
+                              : appStatus === 'Shortlisted'
+                                ? 'bg-indigo-50 text-indigo-700'
+                                : appStatus === 'Rejected'
+                                  ? 'bg-red-50 text-red-700'
+                                  : 'bg-blue-50 text-blue-700';
 
-                          <div className="flex items-center justify-between pt-2.5 border-t border-gray-50">
-                            <p className="text-xs text-gray-400 flex items-center gap-1">
-                              <Clock className="w-3 h-3" aria-hidden="true" />
-                              {new Date(app.createdAt).toLocaleDateString()}
+                        return (
+                          <div key={app._id} className="group bg-white rounded-xl border border-gray-100 hover:border-indigo-100 hover:shadow-md transition p-3.5 sm:p-4">
+                            <div className="flex justify-between items-start mb-1 gap-2">
+                              <h3 className="font-bold text-gray-800 text-sm truncate min-w-0 flex-1">
+                                {app.vacancyId ? app.vacancyId.jobTitle : 'Deleted Job'}
+                              </h3>
+                              <span className={`px-2 py-0.5 rounded-[4px] text-[10px] font-bold uppercase tracking-wide shrink-0 ${badgeClass}`}>
+                                {appStatus}
+                              </span>
+                            </div>
+                            <p className="text-xs text-gray-500 mb-2 truncate">
+                              {app.vacancyId ? app.vacancyId.companyName : 'Unknown Company'}
                             </p>
-                            {app.vacancyId && (
-                              <button
-                                type="button"
-                                tabIndex={applicationsExpanded ? undefined : -1}
-                                onClick={() => router.push(`/vacancies/${app.vacancyId._id}`)}
-                                className="text-xs font-medium text-indigo-600 hover:text-indigo-800 transition"
-                              >
-                                View &rarr;
-                              </button>
-                            )}
+
+                            <div className="flex items-center justify-between pt-2.5 border-t border-gray-50 gap-2">
+                              <p className="text-xs text-gray-400 flex items-center gap-1">
+                                <Clock className="w-3 h-3" aria-hidden="true" />
+                                {new Date(app.createdAt).toLocaleDateString()}
+                              </p>
+                              <div className="flex items-center gap-3">
+                                {appStatus !== 'Hired' && appStatus !== 'Rejected' && (
+                                  <button
+                                    type="button"
+                                    tabIndex={applicationsExpanded ? undefined : -1}
+                                    onClick={() => setWithdrawAppTarget(app)}
+                                    className="text-xs font-medium text-red-600 hover:text-red-800 transition"
+                                  >
+                                    Withdraw
+                                  </button>
+                                )}
+                                {app.vacancyId && (
+                                  <button
+                                    type="button"
+                                    tabIndex={applicationsExpanded ? undefined : -1}
+                                    onClick={() => router.push(`/vacancies/${app.vacancyId._id}`)}
+                                    className="text-xs font-medium text-indigo-600 hover:text-indigo-800 transition"
+                                  >
+                                    View &rarr;
+                                  </button>
+                                )}
+                              </div>
+                            </div>
                           </div>
-                        </div>
-                      ))
+                        );
+                      })
                     )}
                   </div>
                 </div>
@@ -518,6 +567,42 @@ export default function Dashboard() {
             </button>
           </div>
         </div>
+
+        {/* Non-blocking email verification prompt for unverified newly created accounts */}
+        {session?.user?.emailVerified === false && (
+          <div
+            role="status"
+            className="bg-amber-50 border border-amber-200 text-amber-900 px-5 py-3.5 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          >
+            <div className="text-sm">
+              <span className="font-semibold">Verify your email address:</span>{' '}
+              <span>{resendVerifyMsg || 'Please verify your email to protect account recovery and notifications.'}</span>
+            </div>
+            <button
+              type="button"
+              disabled={resendVerifyBusy}
+              onClick={async () => {
+                setResendVerifyBusy(true);
+                try {
+                  const res = await fetch('/api/auth/verify-email', {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ email: session.user.email }),
+                  });
+                  const data = await res.json().catch(() => ({}));
+                  setResendVerifyMsg(data.message || 'Verification link sent!');
+                } catch {
+                  setResendVerifyMsg('Unable to send verification link right now.');
+                } finally {
+                  setResendVerifyBusy(false);
+                }
+              }}
+              className="shrink-0 px-4 py-2 rounded-lg bg-amber-600 text-white text-xs font-semibold hover:bg-amber-700 disabled:opacity-60 transition"
+            >
+              {resendVerifyBusy ? 'Sending...' : 'Resend Verification Email'}
+            </button>
+          </div>
+        )}
 
         {/* SESSION / PARTIAL LOAD / ROLE SYNC NOTICES */}
         {sessionError && (
@@ -968,8 +1053,296 @@ export default function Dashboard() {
             </div>
           )}
 
+          {/* SAVED JOBS & SHORTLISTED CANDIDATES */}
+          <div className="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden">
+            <div className="p-5 sm:p-6 border-b border-gray-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2">
+                  <Bookmark className="w-5 h-5 text-amber-500" aria-hidden="true" />
+                  Saved Jobs &amp; Shortlisted Profiles
+                </h2>
+                <p className="text-xs text-gray-500 mt-1">
+                  Quickly revisit bookmarked vacancies or shortlisted educators.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => router.push('/vacancies')}
+                className="text-xs font-semibold text-blue-600 hover:text-blue-800 shrink-0 self-start sm:self-auto"
+              >
+                Browse Vacancies &rarr;
+              </button>
+            </div>
+            <div className="p-5 sm:p-6">
+              {activityLoading ? (
+                <div className="h-20 bg-gray-100 rounded-xl animate-pulse" />
+              ) : savedItems.length === 0 ? (
+                <p className="text-sm text-gray-500">
+                  No saved jobs or shortlisted profiles yet. Bookmark vacancies on the job board or candidates in the directory.
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {savedItems.map((saved) => {
+                    const target = saved.item;
+                    const isVacancy = saved.itemType === 'vacancy';
+                    const isResource = saved.itemType === 'resource';
+                    const title = isVacancy
+                      ? target?.jobTitle || 'Saved Job'
+                      : isResource
+                        ? target?.title || 'Saved Resource'
+                        : target?.name || 'Shortlisted Candidate';
+                    const subtitle = isVacancy
+                      ? target?.companyName || 'Opportunity'
+                      : isResource
+                        ? target?.subject || target?.resourceType || 'Digital Library'
+                        : target?.designation || target?.currentInstitute || saved.folderName || 'Educator';
+                    const href = target
+                      ? isVacancy
+                        ? `/vacancies/${saved.itemId}`
+                        : isResource
+                          ? '/library'
+                          : saved.candidateKind === 'non-teacher'
+                            ? `/nonteacherspublic/${saved.itemId}`
+                            : `/teacherspublic/${saved.itemId}`
+                      : null;
+
+                    return (
+                      <div
+                        key={saved._id}
+                        className="rounded-xl border border-gray-200 bg-gray-50/50 p-4 flex flex-col justify-between gap-3"
+                      >
+                        <div>
+                          <div className="flex items-center justify-between gap-2 mb-1">
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide bg-amber-50 text-amber-800 border border-amber-200">
+                              {isVacancy ? 'Saved Job' : isResource ? 'Library Resource' : saved.folderName || 'Shortlist'}
+                            </span>
+                            <button
+                              type="button"
+                              aria-label="Remove saved item"
+                              onClick={async () => {
+                                try {
+                                  const res = await fetch(`/api/saved?id=${encodeURIComponent(saved._id)}`, {
+                                    method: 'DELETE',
+                                  });
+                                  if (!res.ok) throw new Error('Failed to remove');
+                                  setSavedItems((prev) => prev.filter((item) => item._id !== saved._id));
+                                  toast.success('Removed from saved items');
+                                } catch {
+                                  toast.error('Failed to remove saved item');
+                                }
+                              }}
+                              className="text-xs text-gray-400 hover:text-red-600 transition"
+                            >
+                              Remove
+                            </button>
+                          </div>
+                          <h3 className="font-bold text-gray-900 text-sm truncate">{title}</h3>
+                          <p className="text-xs text-gray-500 truncate mt-0.5">{subtitle}</p>
+                        </div>
+                        {href && (
+                          <button
+                            type="button"
+                            onClick={() => router.push(href)}
+                            className="text-xs font-semibold text-blue-600 hover:text-blue-800 text-left"
+                          >
+                            View Details &rarr;
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* ACCOUNT SETTINGS & EMAIL ALERT PREFERENCES */}
+          <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-5 sm:p-6 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold text-gray-900">Email Alert Preferences</h2>
+                <p className="text-xs text-gray-500 mt-1">
+                  Receive transactional email updates when your application stage changes.
+                </p>
+              </div>
+              <label className="inline-flex items-center gap-2.5 cursor-pointer shrink-0">
+                <input
+                  type="checkbox"
+                  checked={emailAlertsEnabled}
+                  disabled={emailAlertsBusy}
+                  onChange={async (e) => {
+                    const nextVal = e.target.checked;
+                    setEmailAlertsBusy(true);
+                    try {
+                      const res = await fetch('/api/user/account', {
+                        method: 'PATCH',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ emailAlertsEnabled: nextVal }),
+                      });
+                      if (!res.ok) throw new Error('Update failed');
+                      setEmailAlertsEnabled(nextVal);
+                      toast.success(nextVal ? 'Email alerts enabled' : 'Email alerts paused');
+                    } catch {
+                      toast.error('Failed to update email alert preference');
+                    } finally {
+                      setEmailAlertsBusy(false);
+                    }
+                  }}
+                  className="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                />
+                <span className="text-xs font-semibold text-gray-700">
+                  {emailAlertsEnabled ? 'Alerts Enabled' : 'Alerts Paused'}
+                </span>
+              </label>
+            </div>
+
+            {session?.user?.role !== 'admin' && (
+              <div className="pt-4 border-t border-gray-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                  <h2 className="text-base font-bold text-gray-900">Account Settings</h2>
+                  <p className="text-xs text-gray-500 mt-1">
+                    Permanently remove your TeachingCommunity login and personal profile records.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDeleteConfirmText('');
+                    setDeletePassword('');
+                    setDeleteError('');
+                    setShowDeleteModal(true);
+                  }}
+                  className="px-4 py-2 rounded-xl border border-red-200 bg-red-50 text-red-700 text-xs font-semibold hover:bg-red-100 transition shrink-0"
+                >
+                  Delete My Account
+                </button>
+              </div>
+            )}
+          </div>
+
         </div>
       </div>
+
+      <ConfirmDialog
+        open={Boolean(withdrawAppTarget)}
+        title="Withdraw Application"
+        description={`Are you sure you want to withdraw your application${withdrawAppTarget?.vacancyId?.jobTitle ? ` for "${withdrawAppTarget.vacancyId.jobTitle}"` : ''}?`}
+        confirmLabel="Withdraw Application"
+        busy={withdrawBusy}
+        onCancel={() => setWithdrawAppTarget(null)}
+        onConfirm={async () => {
+          if (!withdrawAppTarget?._id) return;
+          setWithdrawBusy(true);
+          try {
+            const res = await fetch(`/api/applications/${withdrawAppTarget._id}`, {
+              method: 'DELETE',
+            });
+            if (!res.ok) {
+              const errData = await res.json().catch(() => ({}));
+              throw new Error(errData.message || 'Failed to withdraw application');
+            }
+            setUserApplications((prev) =>
+              prev.filter((item) => String(item._id) !== String(withdrawAppTarget._id))
+            );
+            toast.success('Application withdrawn');
+            setWithdrawAppTarget(null);
+          } catch (err) {
+            toast.error(err.message || 'Failed to withdraw application');
+          } finally {
+            setWithdrawBusy(false);
+          }
+        }}
+      />
+
+      {showDeleteModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-account-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+        >
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-xl border border-gray-100">
+            <h3 id="delete-account-title" className="text-lg font-bold text-gray-900">
+              Delete Account Permanently
+            </h3>
+            <p className="text-sm text-gray-600">
+              This will permanently remove your login account and personal profile records. Type <strong>DELETE</strong> to confirm.
+            </p>
+            {deleteError && (
+              <div role="alert" className="bg-red-50 border border-red-200 text-red-700 px-3 py-2 rounded-lg text-xs">
+                {deleteError}
+              </div>
+            )}
+            <div className="space-y-3">
+              <div>
+                <label htmlFor="delete-confirm-input" className="block text-xs font-semibold text-gray-700 mb-1">
+                  Confirmation (type DELETE)
+                </label>
+                <input
+                  id="delete-confirm-input"
+                  type="text"
+                  value={deleteConfirmText}
+                  onChange={(e) => setDeleteConfirmText(e.target.value)}
+                  placeholder="DELETE"
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
+                />
+              </div>
+              <div>
+                <label htmlFor="delete-password-input" className="block text-xs font-semibold text-gray-700 mb-1">
+                  Current Password (leave blank if Google-only sign-in)
+                </label>
+                <input
+                  id="delete-password-input"
+                  type="password"
+                  value={deletePassword}
+                  onChange={(e) => setDeletePassword(e.target.value)}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowDeleteModal(false)}
+                className="px-4 py-2 rounded-lg border border-gray-300 text-sm font-medium text-gray-700 hover:bg-gray-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deleteBusy}
+                onClick={async () => {
+                  setDeleteBusy(true);
+                  setDeleteError('');
+                  try {
+                    const res = await fetch('/api/user/account', {
+                      method: 'DELETE',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({
+                        confirmText: deleteConfirmText,
+                        password: deletePassword,
+                      }),
+                    });
+                    const data = await res.json().catch(() => ({}));
+                    if (!res.ok) {
+                      setDeleteError(data.error || 'Failed to delete account');
+                      setDeleteBusy(false);
+                      return;
+                    }
+                    await signOut({ callbackUrl: '/' });
+                  } catch {
+                    setDeleteError('Network error while deleting account.');
+                    setDeleteBusy(false);
+                  }
+                }}
+                className="px-4 py-2 rounded-lg bg-red-600 text-white text-sm font-semibold hover:bg-red-700 disabled:opacity-60"
+              >
+                {deleteBusy ? 'Deleting...' : 'Confirm Delete'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

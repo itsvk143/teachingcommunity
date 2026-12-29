@@ -131,7 +131,7 @@ function LoginFormContent() {
             </div>
           </div>
 
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <label
               htmlFor="remember-me"
               className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer select-none"
@@ -146,6 +146,12 @@ function LoginFormContent() {
               />
               Keep me signed in (30 days)
             </label>
+            <Link
+              href="/forgot-password"
+              className="text-sm font-medium text-indigo-600 hover:text-indigo-500 whitespace-nowrap"
+            >
+              Forgot password?
+            </Link>
           </div>
 
           <div>

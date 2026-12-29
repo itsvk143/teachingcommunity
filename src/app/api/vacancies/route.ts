@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server';
+import { after, NextResponse } from 'next/server';
 import dbConnect from '@/lib/dbConnect';
 import Vacancy from '@/model/Vacancy';
 import { sendVacancyNotificationEmail } from '@/lib/email';
@@ -15,6 +15,8 @@ import {
   pickAllowedFields,
   requireAuth,
 } from '@/lib/security';
+import { checkSharedRateLimitWithMeta, getRequestClientIp } from '@/lib/rateLimit';
+import { buildVacancyDirectoryQuery } from '@/lib/directoryQueries';
 
 const VACANCY_CREATE_ALLOWED_FIELDS = [
   'jobTitle',
@@ -47,12 +49,14 @@ export async function GET(req: Request) {
 
     const { searchParams } = new URL(req.url);
     const postedBy = searchParams.get('postedBy');
+    const isPaginated = searchParams.get('paginated') === '1';
 
-    const query: { isApproved?: { $ne: boolean } | boolean; postedBy?: string | null } = {
-      isApproved: { $ne: false },
-    };
+    let query: Record<string, unknown>;
     if (postedBy) {
-      query.postedBy = postedBy;
+      query = {
+        isApproved: { $ne: false },
+        postedBy,
+      };
       const sessionUser = await getSessionUser();
       const canViewUnapproved =
         sessionUser &&
@@ -60,15 +64,35 @@ export async function GET(req: Request) {
       if (canViewUnapproved) {
         delete query.isApproved;
       }
+    } else if (isPaginated) {
+      query = buildVacancyDirectoryQuery(searchParams, false).query;
+    } else {
+      query = { isApproved: { $ne: false } };
     }
 
-    const { limit, skip } = parsePagination(searchParams, 200, 200);
-    const vacancies = await Vacancy.find(query)
-      .populate({ path: 'postedBy', model: User, select: 'name' })
-      .sort({ createdAt: -1 })
-      .skip(skip)
-      .limit(limit)
-      .lean();
+    const { page, limit, skip } = parsePagination(
+      searchParams,
+      isPaginated ? 9 : 200,
+      200
+    );
+
+    const [vacancies, total] = await Promise.all([
+      Vacancy.find(query)
+        .populate({ path: 'postedBy', model: User, select: 'name' })
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .lean(),
+      isPaginated ? Vacancy.countDocuments(query) : Promise.resolve(0),
+    ]);
+
+    if (isPaginated) {
+      const pages = Math.max(1, Math.ceil(total / limit));
+      return NextResponse.json({
+        vacancies,
+        pagination: { total, page, limit, pages },
+      });
+    }
 
     return NextResponse.json(vacancies);
   } catch {
@@ -83,6 +107,20 @@ export async function POST(req: Request) {
   try {
     const { user, error } = await requireAuth({ checkSuspension: true });
     if (error) return error;
+
+    const clientIp = getRequestClientIp(req);
+    const rate = await checkSharedRateLimitWithMeta(
+      `vacancy-post:${user.id}:${clientIp}`,
+      20,
+      60 * 60_000
+    );
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: 'Too many vacancy submissions. Please try again later.' },
+        { status: 429, headers: { 'Retry-After': String(rate.retryAfterSeconds) } }
+      );
+    }
+
     await dbConnect();
 
     const body = await req.json();
@@ -151,8 +189,11 @@ export async function POST(req: Request) {
     });
 
     if (isApproved) {
-      (async () => {
+      after(async () => {
         try {
+          if (!process.env.EMAIL_USER || !process.env.EMAIL_PASS) {
+            return;
+          }
           const teacherEmails: string[] = [];
           const nonTeacherEmails: string[] = [];
           const locOr: Record<string, unknown>[] = [];
@@ -210,7 +251,9 @@ export async function POST(req: Request) {
               };
             }
 
-            const teachers = (await Teacher.find(tQuery, 'email').lean()) as { email?: string }[];
+            const teachers = (await Teacher.find(tQuery, 'email')
+              .limit(500)
+              .lean()) as { email?: string }[];
             teachers.forEach((t) => {
               if (t.email) teacherEmails.push(t.email);
             });
@@ -229,7 +272,9 @@ export async function POST(req: Request) {
               }
             }
 
-            const nonTeachers = (await NonTeacher.find(ntQuery, 'email').lean()) as {
+            const nonTeachers = (await NonTeacher.find(ntQuery, 'email')
+              .limit(500)
+              .lean()) as {
               email?: string;
             }[];
             nonTeachers.forEach((nt) => {
@@ -237,14 +282,14 @@ export async function POST(req: Request) {
             });
           }
 
-          const uniqueEmails = Array.from(new Set([...teacherEmails, ...nonTeacherEmails]));
+          const uniqueEmails = Array.from(new Set([...teacherEmails, ...nonTeacherEmails])).slice(0, 500);
           if (uniqueEmails.length > 0) {
             await sendVacancyNotificationEmail(vacancyDoc, uniqueEmails);
           }
         } catch (emailErr) {
           console.error('Failed to send vacancy notification emails:', emailErr);
         }
-      })();
+      });
     }
 
     return NextResponse.json(

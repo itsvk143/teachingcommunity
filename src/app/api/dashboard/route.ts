@@ -11,6 +11,8 @@ import Consultant from '@/model/Consultant';
 import HomeTuition from '@/model/HomeTuition';
 import Vacancy from '@/model/Vacancy';
 import Application from '@/model/Application';
+import SavedItem from '@/model/SavedItem';
+import LibraryResource from '@/model/LibraryResource';
 import {
   escapeRegex,
   requireAuth,
@@ -21,8 +23,10 @@ import {
   sanitizeConsultantRecord,
   sanitizeHomeTuitionRecord,
   sanitizeNonTeacherDetail,
+  sanitizeNonTeacherListItem,
   sanitizeSchoolRecord,
   sanitizeTeacherDetail,
+  sanitizeTeacherListItem,
   type ViewerAccess,
 } from '@/lib/privacy';
 
@@ -130,7 +134,7 @@ async function fetchActivitySection(user: SessionUser, normalizedEmail: string) 
   const validObjectId = isValidObjectId(userId);
   const viewer = buildOwnerViewer(user, normalizedEmail);
 
-  const [homeTuitionsRaw, vacanciesRaw, applicationsRaw] = await Promise.all([
+  const [homeTuitionsRaw, vacanciesRaw, applicationsRaw, savedRaw] = await Promise.all([
     HomeTuition.find({ userEmail: normalizedEmail })
       .sort({ createdAt: -1 })
       .limit(50)
@@ -148,7 +152,87 @@ async function fetchActivitySection(user: SessionUser, normalizedEmail: string) 
           .limit(50)
           .lean()
       : Promise.resolve([]),
+    validObjectId
+      ? SavedItem.find({ userId })
+          .sort({ createdAt: -1 })
+          .limit(50)
+          .lean()
+      : Promise.resolve([]),
   ]);
+
+  const savedTyped = savedRaw as Array<{
+    _id: unknown;
+    itemType: string;
+    itemId: unknown;
+    candidateKind?: string;
+    folderName?: string;
+    notes?: string;
+    createdAt?: Date;
+  }>;
+
+  const savedVacancyIds = savedTyped.filter((s) => s.itemType === 'vacancy').map((s) => s.itemId);
+  const savedCandidateIds = savedTyped.filter((s) => s.itemType === 'candidate').map((s) => s.itemId);
+  const savedResourceIds = savedTyped.filter((s) => s.itemType === 'resource').map((s) => s.itemId);
+
+  const [savedVacancies, savedTeachers, savedNonTeachers, savedResources] = await Promise.all([
+    savedVacancyIds.length > 0
+      ? Vacancy.find({ _id: { $in: savedVacancyIds }, isApproved: { $ne: false } })
+          .select('jobTitle companyName location city state jobType salaryMin salaryMax vacancyCategory')
+          .lean()
+      : Promise.resolve([]),
+    savedCandidateIds.length > 0
+      ? Teacher.find({ _id: { $in: savedCandidateIds } }).lean()
+      : Promise.resolve([]),
+    savedCandidateIds.length > 0
+      ? NonTeacher.find({ _id: { $in: savedCandidateIds } }).lean()
+      : Promise.resolve([]),
+    savedResourceIds.length > 0
+      ? LibraryResource.find({ _id: { $in: savedResourceIds }, isApproved: { $ne: false } })
+          .select('title subject exam classLevel resourceType url')
+          .lean()
+      : Promise.resolve([]),
+  ]);
+
+  const savedVacancyMap = new Map(
+    (savedVacancies as Array<Record<string, unknown>>).map((v) => [String(v._id), v])
+  );
+  const savedTeacherMap = new Map(
+    (savedTeachers as Array<Record<string, unknown>>).map((t) => [
+      String(t._id),
+      sanitizeTeacherListItem(t, viewer),
+    ])
+  );
+  const savedNonTeacherMap = new Map(
+    (savedNonTeachers as Array<Record<string, unknown>>).map((nt) => [
+      String(nt._id),
+      sanitizeNonTeacherListItem(nt, viewer),
+    ])
+  );
+  const savedResourceMap = new Map(
+    (savedResources as Array<Record<string, unknown>>).map((r) => [String(r._id), r])
+  );
+
+  const savedItems = savedTyped.map((s) => {
+    const idStr = String(s.itemId);
+    let item: Record<string, unknown> | null = null;
+    if (s.itemType === 'vacancy') {
+      item = savedVacancyMap.get(idStr) || null;
+    } else if (s.itemType === 'candidate') {
+      item = savedTeacherMap.get(idStr) || savedNonTeacherMap.get(idStr) || null;
+    } else if (s.itemType === 'resource') {
+      item = savedResourceMap.get(idStr) || null;
+    }
+    return {
+      _id: String(s._id),
+      itemType: s.itemType,
+      itemId: idStr,
+      candidateKind: s.candidateKind || '',
+      folderName: s.folderName || 'General',
+      notes: s.notes || '',
+      createdAt: s.createdAt,
+      item,
+    };
+  });
 
   return {
     homeTuitions: homeTuitionsRaw.map((ht) => sanitizeHomeTuitionRecord(ht, viewer)),
@@ -157,6 +241,7 @@ async function fetchActivitySection(user: SessionUser, normalizedEmail: string) 
       postedBy: { _id: userId, name: user.name || '' },
     })),
     userApplications: applicationsRaw,
+    savedItems,
   };
 }
 

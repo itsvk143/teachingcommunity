@@ -1,39 +1,63 @@
-import React from 'react';
+import React, { cache } from 'react';
 import Link from 'next/link';
 import SchoolProfileView from '@/components/SchoolProfileView';
 import dbConnect from '@/lib/dbConnect';
 import School from '@/model/School';
 import { getViewerAccess, isRecordOwner, sanitizeSchoolRecord } from '@/lib/privacy';
+import { getSiteUrl } from '@/lib/siteUrl';
+import { buildEducationalOrganizationJsonLd } from '@/lib/jsonLd';
+import JsonLd from '@/components/JsonLd';
 
 export const dynamic = 'force-dynamic';
 
-async function getSchool(id, viewer) {
+const getRawSchool = cache(async (id) => {
     await dbConnect();
     try {
-        let school = null;
         if (/^[0-9a-fA-F]{24}$/.test(id)) {
-            school = await School.findById(id).lean();
+            const school = await School.findById(id).lean();
+            if (school) return school;
         }
-        if (!school) {
-            school = await School.findOne({
-                $or: [{ slug: id }, { unique_id: id }],
-            }).lean();
-        }
-        if (!school) return null;
-
-        if (
-            school.is_approved === false &&
-            !viewer.isAdmin &&
-            !isRecordOwner(viewer, school.email, school.owner_user_id)
-        ) {
-            return null;
-        }
-
-        return sanitizeSchoolRecord(school, viewer);
+        return await School.findOne({
+            $or: [{ slug: id }, { unique_id: id }],
+        }).lean();
     } catch (error) {
-        console.error("Error fetching school:", error);
+        console.error('Error fetching school:', error);
         return null;
     }
+});
+
+export async function generateMetadata(props) {
+    const params = await props.params;
+    const raw = await getRawSchool(params.id);
+    if (!raw || raw.is_approved === false) {
+        return {
+            title: 'School Profile Not Found',
+            description: 'Requested school profile could not be found on TeachingCommunity.',
+        };
+    }
+    const location = [raw.city, raw.state].filter(Boolean).join(', ');
+    return {
+        title: `${raw.name}${location ? ` — ${location}` : ''}`,
+        description:
+            raw.tagline ||
+            raw.description_short ||
+            `${raw.name}${location ? ` in ${location}` : ''} profile on TeachingCommunity.`,
+    };
+}
+
+async function getSchool(id, viewer) {
+    const school = await getRawSchool(id);
+    if (!school) return null;
+
+    if (
+        school.is_approved === false &&
+        !viewer.isAdmin &&
+        !isRecordOwner(viewer, school.email, school.owner_user_id)
+    ) {
+        return null;
+    }
+
+    return sanitizeSchoolRecord(school, viewer);
 }
 
 export default async function SchoolProfilePage(props) {
@@ -54,12 +78,20 @@ export default async function SchoolProfilePage(props) {
     }
 
     const canEdit = Boolean(viewer.isAdmin || isRecordOwner(viewer, school.email, school.owner_user_id));
+    const siteUrl = getSiteUrl();
+    const orgJsonLd = buildEducationalOrganizationJsonLd(school, {
+        url: `${siteUrl}/schools/${school._id}`,
+        fallbackDescription: `${school.name} school profile on TeachingCommunity.`,
+    });
 
     return (
-        <div className="min-h-screen bg-gray-50 flex items-center justify-center py-8">
-            <div className="w-full max-w-7xl mx-auto px-4">
-                <SchoolProfileView school={school} canEdit={canEdit} />
+        <>
+            <JsonLd data={orgJsonLd} />
+            <div className="min-h-screen bg-gray-50 flex items-center justify-center py-8">
+                <div className="w-full max-w-7xl mx-auto px-4">
+                    <SchoolProfileView school={school} canEdit={canEdit} />
+                </div>
             </div>
-        </div>
+        </>
     );
 }

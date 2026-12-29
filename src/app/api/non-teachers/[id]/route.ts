@@ -4,7 +4,7 @@ import dbConnect from '@/lib/dbConnect';
 import NonTeacher from '@/model/NonTeacher';
 import { isOwnerOrAdmin, pickAllowedFields, requireAuth } from '@/lib/security';
 import { getViewerAccess, sanitizeNonTeacherDetail } from '@/lib/privacy';
-import { isValidImageInput, normalizeImageUrl } from '@/lib/imageUtils';
+import { validateAndNormalizeImageFields } from '@/lib/imageUtils';
 
 const NON_TEACHER_ALLOWED_FIELDS = [
   'name',
@@ -102,11 +102,9 @@ export async function PUT(
 
     const safeUpdate = pickAllowedFields<Record<string, unknown>>(body, allowedFields);
 
-    if (safeUpdate.photoUrl !== undefined && !isValidImageInput(safeUpdate.photoUrl)) {
-      return NextResponse.json({ error: 'Invalid photoUrl format' }, { status: 400 });
-    }
-    if (safeUpdate.photoUrl) {
-      safeUpdate.photoUrl = normalizeImageUrl(safeUpdate.photoUrl) || '';
+    const imageValidation = validateAndNormalizeImageFields(safeUpdate, ['photoUrl']);
+    if (!imageValidation.ok) {
+      return NextResponse.json({ error: imageValidation.error }, { status: 400 });
     }
 
     const updatedStaff = await NonTeacher.findByIdAndUpdate(

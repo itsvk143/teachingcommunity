@@ -2,19 +2,42 @@ import { NextResponse } from 'next/server';
 import { isValidObjectId } from 'mongoose';
 import dbConnect from '@/lib/dbConnect';
 import Vacancy from '@/model/Vacancy';
-import { requireAdmin } from '@/lib/security';
+import { parsePagination, requireAdmin } from '@/lib/security';
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
     const { error } = await requireAdmin();
     if (error) return error;
 
     await dbConnect();
-    const vacancies = await Vacancy.find()
-      .sort({ createdAt: -1 })
-      .lean();
+    const { searchParams } = new URL(req.url);
+    const { page, limit, skip } = parsePagination(searchParams, 100, 200);
 
-    return NextResponse.json(vacancies);
+    const [vacancies, total] = await Promise.all([
+      Vacancy.find()
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .lean(),
+      Vacancy.countDocuments(),
+    ]);
+
+    const pages = Math.max(1, Math.ceil(total / limit));
+    if (searchParams.get('paginated') === '1') {
+      return NextResponse.json({
+        vacancies,
+        pagination: { total, page, limit, pages },
+      });
+    }
+
+    return NextResponse.json(vacancies, {
+      headers: {
+        'X-Total-Count': String(total),
+        'X-Page': String(page),
+        'X-Total-Pages': String(pages),
+        'X-Limit': String(limit),
+      },
+    });
   } catch {
     return NextResponse.json(
       { error: 'Failed to fetch vacancies' },

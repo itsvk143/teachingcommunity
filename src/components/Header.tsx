@@ -7,14 +7,28 @@ import { usePathname } from "next/navigation";
 import { useSession, signOut } from "next-auth/react";
 import { Button } from "./ui/button";
 import MobileNav from "./MobileNav";
-import { LogOut, LayoutDashboard, Shield, ChevronDown, Mail, BookOpen, MessageSquare } from "lucide-react";
+import { LogOut, LayoutDashboard, Shield, ChevronDown, Mail, BookOpen, MessageSquare, Bell, CheckCheck } from "lucide-react";
+
+interface NotificationItem {
+  _id: string;
+  title: string;
+  body?: string;
+  href?: string;
+  isRead?: boolean;
+  createdAt?: string;
+}
 
 const Header = () => {
   const pathname = usePathname();
   const { data: session, status } = useSession();
   const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [notificationUnreadCount, setNotificationUnreadCount] = useState(0);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [notifsLoading, setNotifsLoading] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const notifRef = useRef<HTMLDivElement>(null);
   const userRole = (session?.user as { role?: string } | undefined)?.role;
   const canAccessDiscussion = Boolean(session?.user && userRole && userRole !== "user");
 
@@ -24,18 +38,92 @@ const Header = () => {
         .then((res) => res.json())
         .then((data) => setUnreadCount(data.unread || 0))
         .catch((err) => console.error(err));
+
+      fetch("/api/notifications?countOnly=1")
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (typeof data?.unreadCount === "number") {
+            setNotificationUnreadCount(data.unreadCount);
+          }
+        })
+        .catch(() => {});
     }
   }, [session]);
+
+  const toggleNotifications = async () => {
+    const nextOpen = !notifOpen;
+    setNotifOpen(nextOpen);
+    if (!nextOpen) return;
+
+    setNotifsLoading(true);
+    try {
+      const res = await fetch("/api/notifications?limit=10");
+      if (res.ok) {
+        const data = await res.json();
+        setNotifications(Array.isArray(data?.notifications) ? data.notifications : []);
+        if (typeof data?.unreadCount === "number") {
+          setNotificationUnreadCount(data.unreadCount);
+        }
+      }
+    } catch {
+      // keep existing notifications list cleanly
+    } finally {
+      setNotifsLoading(false);
+    }
+  };
+
+  const handleMarkAllRead = async () => {
+    try {
+      const res = await fetch("/api/notifications", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ markAll: true }),
+      });
+      if (res.ok) {
+        setNotificationUnreadCount(0);
+        setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+      }
+    } catch {
+      // ignore transient error
+    }
+  };
+
+  const handleMarkOneRead = async (id: string) => {
+    try {
+      const res = await fetch("/api/notifications", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (typeof data?.unreadCount === "number") {
+          setNotificationUnreadCount(data.unreadCount);
+        }
+        setNotifications((prev) =>
+          prev.map((n) => (n._id === id ? { ...n, isRead: true } : n))
+        );
+      }
+    } catch {
+      // ignore transient error
+    } finally {
+      setNotifOpen(false);
+    }
+  };
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
       if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
         setDropdownOpen(false);
       }
+      if (notifRef.current && !notifRef.current.contains(event.target as Node)) {
+        setNotifOpen(false);
+      }
     };
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         setDropdownOpen(false);
+        setNotifOpen(false);
       }
     };
     document.addEventListener("mousedown", handleClickOutside);
@@ -92,6 +180,78 @@ const Header = () => {
             </div>
           ) : session ? (
               <>
+                <div className="relative" ref={notifRef}>
+                  <button
+                    type="button"
+                    onClick={toggleNotifications}
+                    aria-expanded={notifOpen}
+                    aria-haspopup="menu"
+                    aria-label={
+                      notificationUnreadCount > 0
+                        ? `Notifications (${notificationUnreadCount} unread)`
+                        : "Notifications"
+                    }
+                    title="Notifications"
+                    className="relative p-2 text-gray-500 hover:text-blue-600 transition hover:bg-gray-50 rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                  >
+                    <Bell className="w-5 h-5" aria-hidden="true" />
+                    {notificationUnreadCount > 0 && (
+                      <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 bg-red-500 text-white text-[10px] font-bold rounded-full border-2 border-white flex items-center justify-center">
+                        {notificationUnreadCount > 9 ? "9+" : notificationUnreadCount}
+                      </span>
+                    )}
+                  </button>
+
+                  {notifOpen && (
+                    <div
+                      role="region"
+                      aria-label="Notifications feed"
+                      className="absolute right-0 mt-2 w-80 bg-white rounded-xl shadow-lg border border-gray-100 overflow-hidden z-50"
+                    >
+                      <div className="px-4 py-3 border-b border-gray-100 flex items-center justify-between">
+                        <span className="text-sm font-bold text-gray-900">Notifications</span>
+                        {notificationUnreadCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={handleMarkAllRead}
+                            className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-800"
+                          >
+                            <CheckCheck className="w-3.5 h-3.5" aria-hidden="true" /> Mark all read
+                          </button>
+                        )}
+                      </div>
+                      <div className="max-h-80 overflow-y-auto divide-y divide-gray-100">
+                        {notifsLoading ? (
+                          <div className="p-4 text-xs text-gray-500 text-center">Loading alerts...</div>
+                        ) : notifications.length === 0 ? (
+                          <div className="p-6 text-xs text-gray-500 text-center">No recent notifications.</div>
+                        ) : (
+                          notifications.map((notif) => (
+                            <Link
+                              key={notif._id}
+                              href={notif.href || "/dashboard"}
+                              onClick={() => handleMarkOneRead(notif._id)}
+                              className={`block px-4 py-3 hover:bg-gray-50 transition ${
+                                notif.isRead ? "bg-white" : "bg-blue-50/40"
+                              }`}
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <p className="text-xs font-bold text-gray-900">{notif.title}</p>
+                                {!notif.isRead && (
+                                  <span className="w-2 h-2 rounded-full bg-blue-600 shrink-0 mt-1" />
+                                )}
+                              </div>
+                              {notif.body && (
+                                <p className="text-xs text-gray-600 mt-0.5 line-clamp-2">{notif.body}</p>
+                              )}
+                            </Link>
+                          ))
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
                 <Link
                   href="/inbox"
                   aria-label={unreadCount > 0 ? `Inbox (${unreadCount} unread)` : "Inbox"}
@@ -187,7 +347,7 @@ const Header = () => {
             )}
           </div>
 
-          <MobileNav unreadCount={unreadCount} />
+          <MobileNav unreadCount={unreadCount} notificationUnreadCount={notificationUnreadCount} />
         </div>
       </div>
     </header>

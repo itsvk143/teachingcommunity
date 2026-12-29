@@ -5,12 +5,13 @@ import Consultant from '@/model/Consultant';
 import slugify from 'slugify';
 import {
   escapeRegex,
+  parsePagination,
   pickAllowedFields,
   requireAuth,
   upgradeUserRoleSafely,
 } from '@/lib/security';
 import { getViewerAccess, sanitizeConsultantRecord } from '@/lib/privacy';
-import { isValidImageInput, normalizeImageUrl } from '@/lib/imageUtils';
+import { validateAndNormalizeImageFields } from '@/lib/imageUtils';
 
 const CONSULTANT_CREATE_ALLOWED_FIELDS = [
   'name',
@@ -61,8 +62,30 @@ export async function GET(req: Request) {
           ? {}
           : { is_approved: { $ne: false } };
 
-    const consultants = await Consultant.find(query).sort({ createdAt: -1 }).lean();
-    return NextResponse.json(consultants.map((c) => sanitizeConsultantRecord(c, viewer)));
+    const { page, limit, skip } = parsePagination(searchParams, 100, 200);
+    const [consultants, total] = await Promise.all([
+      Consultant.find(query).sort({ createdAt: -1 }).skip(skip).limit(limit).lean(),
+      Consultant.countDocuments(query),
+    ]);
+
+    const safeConsultants = consultants.map((c) => sanitizeConsultantRecord(c, viewer));
+    const pages = Math.max(1, Math.ceil(total / limit));
+
+    if (searchParams.get('paginated') === '1') {
+      return NextResponse.json({
+        consultants: safeConsultants,
+        pagination: { total, page, limit, pages },
+      });
+    }
+
+    return NextResponse.json(safeConsultants, {
+      headers: {
+        'X-Total-Count': String(total),
+        'X-Page': String(page),
+        'X-Total-Pages': String(pages),
+        'X-Limit': String(limit),
+      },
+    });
   } catch {
     return NextResponse.json({ error: 'Failed to fetch consultants' }, { status: 500 });
   }
@@ -88,10 +111,10 @@ export async function POST(req: Request) {
       CONSULTANT_CREATE_ALLOWED_FIELDS
     );
 
-    if (safeData.logo_url !== undefined && !isValidImageInput(safeData.logo_url)) {
-      return NextResponse.json({ error: 'Invalid logo_url format' }, { status: 400 });
+    const imageValidation = validateAndNormalizeImageFields(safeData, ['logo_url']);
+    if (!imageValidation.ok) {
+      return NextResponse.json({ error: imageValidation.error }, { status: 400 });
     }
-    if (safeData.logo_url) safeData.logo_url = normalizeImageUrl(safeData.logo_url) || '';
 
     const slugSource = String(safeData.brand_name || safeData.name || 'consultant');
     safeData.slug = `${slugify(slugSource, { lower: true, strict: true })}-${Date.now()}`;

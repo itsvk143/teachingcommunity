@@ -2,34 +2,33 @@ import User from "../../../model/User";
 import dbConnect from "../../../lib/dbConnect";
 import bcrypt from "bcryptjs";
 import { NextResponse } from "next/server";
+import { checkSharedRateLimitWithMeta, getRequestClientIp } from "@/lib/rateLimit";
+import { buildVerificationEmailContent, generateOpaqueToken } from "@/lib/authTokens";
+import { sendTransactionalEmail } from "@/lib/email";
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
 const RATE_LIMIT_MAX_REQUESTS = 10;
-const signupRateLimitStore = new Map();
 
-function checkRateLimit(ip) {
-  const now = Date.now();
-  const entry = signupRateLimitStore.get(ip);
-  if (!entry || now > entry.resetAt) {
-    signupRateLimitStore.set(ip, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS });
-    return true;
-  }
-  if (entry.count >= RATE_LIMIT_MAX_REQUESTS) {
-    return false;
-  }
-  entry.count += 1;
-  return true;
+async function checkRateLimit(ip) {
+  return checkSharedRateLimitWithMeta(
+    `signup:${ip}`,
+    RATE_LIMIT_MAX_REQUESTS,
+    RATE_LIMIT_WINDOW_MS
+  );
 }
 
 export async function POST(request) {
   try {
-    const forwardedFor = request.headers.get("x-forwarded-for") || "";
-    const clientIp = forwardedFor.split(",")[0].trim() || "unknown";
-    if (!checkRateLimit(clientIp)) {
+    const clientIp = getRequestClientIp(request);
+    const rateCheck = await checkRateLimit(clientIp);
+    if (!rateCheck.allowed) {
       return NextResponse.json(
         { message: "Too many signup attempts. Please try again later." },
-        { status: 429 }
+        {
+          status: 429,
+          headers: { "Retry-After": String(rateCheck.retryAfterSeconds) },
+        }
       );
     }
 
@@ -73,15 +72,36 @@ export async function POST(request) {
     }
 
     const hashedPassword = await bcrypt.hash(rawPassword, 10);
+    const { rawToken, tokenHash } = generateOpaqueToken();
+    const verificationTokenExpiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+
     const user = new User({
       name: rawName,
       email: rawEmail,
       password: hashedPassword,
       role: "user",
+      emailVerified: false,
+      verificationTokenHash: tokenHash,
+      verificationTokenExpiresAt,
     });
     await user.save();
 
-    return NextResponse.json({ message: "User created" }, { status: 201 });
+    const emailPayload = buildVerificationEmailContent(rawName, rawToken);
+    const emailResult = await sendTransactionalEmail({
+      to: rawEmail,
+      ...emailPayload,
+    });
+
+    return NextResponse.json(
+      {
+        message: emailResult.sent
+          ? "Account created! Please check your inbox to verify your email address."
+          : "Account created successfully.",
+        requiresEmailVerification: true,
+        verificationSent: emailResult.sent,
+      },
+      { status: 201 }
+    );
   } catch (error) {
     if (error?.code === 11000) {
       return NextResponse.json({ message: "User already exists" }, { status: 400 });

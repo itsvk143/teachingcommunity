@@ -87,3 +87,41 @@ export async function sendVacancyNotificationEmail(
     }
   }
 }
+
+export interface TransactionalEmailOptions {
+  to: string;
+  subject: string;
+  html: string;
+  text?: string;
+}
+
+export async function sendTransactionalEmail({
+  to,
+  subject,
+  html,
+  text,
+}: TransactionalEmailOptions): Promise<{ sent: boolean; skipped?: boolean; error?: string }> {
+  const recipient = typeof to === 'string' ? to.trim().toLowerCase() : '';
+  if (!recipient) {
+    return { sent: false, error: 'Missing recipient email' };
+  }
+
+  if (!process.env.EMAIL_USER || !process.env.EMAIL_PASS) {
+    return { sent: false, skipped: true };
+  }
+
+  const safeSubject = String(subject || '').replace(/[\r\n]/g, ' ').slice(0, 200);
+  try {
+    await transporter.sendMail({
+      from: `"Teaching Community" <${process.env.EMAIL_USER}>`,
+      to: recipient,
+      subject: safeSubject,
+      html,
+      ...(text ? { text } : {}),
+    });
+    return { sent: true };
+  } catch (error) {
+    console.error('Transactional email send failed:', error instanceof Error ? error.message : 'error');
+    return { sent: false, error: 'Email delivery failed' };
+  }
+}

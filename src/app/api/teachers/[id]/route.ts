@@ -4,7 +4,7 @@ import dbConnect from '@/lib/dbConnect';
 import Teacher from '@/model/Teacher';
 import { isOwnerOrAdmin, pickAllowedFields, requireAuth } from '@/lib/security';
 import { getViewerAccess, sanitizeTeacherDetail } from '@/lib/privacy';
-import { isValidImageInput, normalizeImageUrl } from '@/lib/imageUtils';
+import { validateAndNormalizeImageFields } from '@/lib/imageUtils';
 import { normalizeLanguagesInput } from '@/utils/locations';
 import { validateTeacherSupplementalFields, validateWorkHistory } from '@/lib/teacherProfileUtils';
 
@@ -51,6 +51,8 @@ const TEACHER_ALLOWED_UPDATE_FIELDS = [
   'certifications',
   'achievements',
   'ctc',
+  'isImmediateAvailable',
+  'noticePeriod',
   'resumeLink',
   'teachingVideoLink',
   'socialLinks',
@@ -127,11 +129,16 @@ export async function PUT(
 
     const safeUpdateData = pickAllowedFields<Record<string, unknown>>(data, allowedFields);
 
-    if (safeUpdateData.photoUrl !== undefined && !isValidImageInput(safeUpdateData.photoUrl)) {
-      return NextResponse.json({ error: 'Invalid photoUrl format' }, { status: 400 });
+    if (safeUpdateData.isImmediateAvailable !== undefined) {
+      safeUpdateData.isImmediateAvailable = Boolean(safeUpdateData.isImmediateAvailable);
     }
-    if (safeUpdateData.photoUrl) {
-      safeUpdateData.photoUrl = normalizeImageUrl(safeUpdateData.photoUrl) || '';
+    if (typeof safeUpdateData.noticePeriod === 'string') {
+      safeUpdateData.noticePeriod = safeUpdateData.noticePeriod.trim().slice(0, 80);
+    }
+
+    const imageValidation = validateAndNormalizeImageFields(safeUpdateData, ['photoUrl']);
+    if (!imageValidation.ok) {
+      return NextResponse.json({ error: imageValidation.error }, { status: 400 });
     }
 
     if (typeof safeUpdateData.email === 'string') {

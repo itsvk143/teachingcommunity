@@ -13,9 +13,11 @@ import {
   sanitizeTeacherDetail,
   sanitizeTeacherListItem,
 } from '@/lib/privacy';
-import { isValidImageInput, normalizeImageUrl } from '@/lib/imageUtils';
+import { validateAndNormalizeImageFields } from '@/lib/imageUtils';
+import { buildTeacherDirectoryQuery } from '@/lib/directoryQueries';
 import { normalizeLanguagesInput } from '@/utils/locations';
 import { validateTeacherSupplementalFields, validateWorkHistory } from '@/lib/teacherProfileUtils';
+import { checkSharedRateLimitWithMeta, getRequestClientIp } from '@/lib/rateLimit';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -64,6 +66,8 @@ const TEACHER_CREATE_ALLOWED_FIELDS = [
   'certifications',
   'achievements',
   'ctc',
+  'isImmediateAvailable',
+  'noticePeriod',
   'resumeLink',
   'teachingVideoLink',
   'socialLinks',
@@ -83,16 +87,26 @@ export async function GET(req: Request) {
         return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
       }
       filter = { email: { $regex: new RegExp(`^${escapeRegex(normalizedEmail, 254)}$`, 'i') } };
+    } else {
+      filter = buildTeacherDirectoryQuery(searchParams, {
+        allowSalaryFilter: Boolean(viewer.isAdmin || viewer.isAuthorizedRecruiter),
+      }).query;
     }
 
-    const { page, limit, skip } = parsePagination(searchParams);
+    const { page, limit, skip } = parsePagination(searchParams, 20, 100);
+    const teacherQuery = Teacher.find(filter)
+      .sort({ sequence: 1, createdAt: 1 })
+      .skip(skip)
+      .limit(limit);
+
+    if (!viewer.isAuthenticated) {
+      teacherQuery.select(
+        '_id unique_id slug name designation subject categories category experience country city state preferedState boards exams photoUrl currentInstitute currentlyWorkingIn languages isVerified isImmediateAvailable noticePeriod resumeLink sequence contactVisibility'
+      );
+    }
 
     const [teachers, total] = await Promise.all([
-      Teacher.find(filter)
-        .sort({ sequence: 1, createdAt: 1 })
-        .skip(skip)
-        .limit(limit)
-        .lean(),
+      teacherQuery.lean(),
       Teacher.countDocuments(filter),
     ]);
 
@@ -105,7 +119,8 @@ export async function GET(req: Request) {
       pagination: {
         total,
         page,
-        pages: Math.ceil(total / limit),
+        limit,
+        pages: Math.max(1, Math.ceil(total / limit)),
       },
     });
   } catch (error) {
@@ -122,6 +137,19 @@ export async function POST(req: Request) {
     const { user, error } = await requireAuth({ checkSuspension: true });
     if (error) return error;
 
+    const clientIp = getRequestClientIp(req);
+    const rate = await checkSharedRateLimitWithMeta(
+      `teacher-create:${user.id}:${clientIp}`,
+      10,
+      60 * 60_000
+    );
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: 'Too many profile creation requests. Please try again later.' },
+        { status: 429, headers: { 'Retry-After': String(rate.retryAfterSeconds) } }
+      );
+    }
+
     const body = await req.json();
     await dbConnect();
 
@@ -130,11 +158,19 @@ export async function POST(req: Request) {
       TEACHER_CREATE_ALLOWED_FIELDS
     );
 
-    if (safeData.photoUrl !== undefined && !isValidImageInput(safeData.photoUrl)) {
-      return NextResponse.json({ error: 'Invalid photoUrl format' }, { status: 400 });
+    if (safeData.ctc !== undefined) {
+      // preserve existing string coercion cleanly
     }
-    if (safeData.photoUrl) {
-      safeData.photoUrl = normalizeImageUrl(safeData.photoUrl) || '';
+    if (safeData.isImmediateAvailable !== undefined) {
+      safeData.isImmediateAvailable = Boolean(safeData.isImmediateAvailable);
+    }
+    if (typeof safeData.noticePeriod === 'string') {
+      safeData.noticePeriod = safeData.noticePeriod.trim().slice(0, 80);
+    }
+
+    const imageValidation = validateAndNormalizeImageFields(safeData, ['photoUrl']);
+    if (!imageValidation.ok) {
+      return NextResponse.json({ error: imageValidation.error }, { status: 400 });
     }
 
     const country = typeof safeData.country === 'string' ? safeData.country.trim().slice(0, 100) : '';

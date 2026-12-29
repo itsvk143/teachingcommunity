@@ -1,6 +1,5 @@
 'use client';
 
-import { useEffect, useState, useDeferredValue } from 'react';
 import Link from 'next/link';
 import { useSession } from 'next-auth/react';
 import {
@@ -8,7 +7,6 @@ import {
   Plus,
   MapPin,
   Briefcase,
-  Mail,
   Filter,
   Loader2,
   UserCog,
@@ -16,6 +14,8 @@ import {
   ChevronRight
 } from 'lucide-react';
 import { STATE_OPTIONS } from '@/utils/indianCities';
+import { useServerDirectory } from '@/hooks/useServerDirectory';
+import PaginationBar from '@/components/ui/PaginationBar';
 
 const JOB_ROLE_OPTIONS = [
   'MANAGEMENT',
@@ -27,59 +27,53 @@ const JOB_ROLE_OPTIONS = [
   'OTHER'
 ];
 
-export default function NonTeachersClient({ initialStaff }) {
+const DEFAULT_FILTERS = {
+  search: '',
+  jobRole: '',
+  experience: '',
+  state: '',
+};
+
+const ITEMS_PER_PAGE = 20;
+
+export default function NonTeachersClient({
+  initialStaff = [],
+  initialPagination = null,
+  initialFilters = null,
+}) {
   const { data: session } = useSession();
-  const [staffList, setStaffList] = useState(initialStaff || []);
-  const [filteredStaff, setFilteredStaff] = useState(initialStaff || []);
-  const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState(null);
 
-  /* ================= FILTER STATES ================= */
-  const [filters, setFilters] = useState({
-    search: '', // Combined Name/Email search
-    jobRole: '',
-    experience: '',
-    state: '',
+  const {
+    items: staffList,
+    total: totalResults,
+    totalPages,
+    currentPage,
+    pageInput,
+    setPageInput,
+    pageError,
+    setPageError,
+    filters,
+    isLoading,
+    error,
+    applyFilters,
+    clearFilters,
+    navigateToPage,
+    handleGoToPageSubmit,
+  } = useServerDirectory({
+    endpoint: '/api/non-teachers',
+    responseKey: 'staff',
+    itemsPerPage: ITEMS_PER_PAGE,
+    initialItems: initialStaff,
+    initialPagination,
+    initialFilters: initialFilters || DEFAULT_FILTERS,
+    defaultFilters: DEFAULT_FILTERS,
   });
-  const deferredFilters = useDeferredValue(filters);
-
-  const [currentPage, setCurrentPage] = useState(1);
-  const ITEMS_PER_PAGE = 20;
-
-  // Reset page when filters change
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [deferredFilters]);
-
-  /* ================= MULTI-PARAMETER FILTER ================= */
-  useEffect(() => {
-    const filtered = staffList.filter((staff) => {
-      // Combined search logic (Name, Job Role, or City)
-      const searchLower = deferredFilters.search.toLowerCase();
-      const nameMatch = staff.name?.toLowerCase().includes(searchLower);
-      const cityMatch = staff.city?.toLowerCase().includes(searchLower);
-      const isSearchMatch = !deferredFilters.search || nameMatch || cityMatch;
-
-      const jobMatch = Array.isArray(staff.jobRole)
-        ? staff.jobRole.join(', ').toLowerCase().includes(deferredFilters.jobRole.toLowerCase())
-        : staff.jobRole?.toLowerCase().includes(deferredFilters.jobRole.toLowerCase());
-
-      const experienceMatch = deferredFilters.experience
-        ? String(staff.experience || '').includes(deferredFilters.experience)
-        : true;
-
-      const stateMatch = staff.state?.toLowerCase().includes(deferredFilters.state.toLowerCase());
-
-      return isSearchMatch && jobMatch && experienceMatch && stateMatch;
-    });
-
-    setFilteredStaff(filtered);
-  }, [deferredFilters, staffList]);
 
   /* ================= HANDLE FILTER INPUT ================= */
   const handleChange = (e) => {
     const { name, value } = e.target;
-    setFilters((prev) => ({ ...prev, [name]: value }));
+    const isText = name === 'search' || name === 'experience';
+    applyFilters((prev) => ({ ...prev, [name]: value }), { debounce: isText });
   };
 
   /* ================= HELPER: INITIALS AVATAR ================= */
@@ -222,7 +216,7 @@ export default function NonTeachersClient({ initialStaff }) {
         {/* TABLE SECTION */}
         {!isLoading && !error && (
           <div className="bg-white rounded-2xl shadow-xl border border-gray-100 overflow-hidden">
-            {filteredStaff.length > 0 ? (
+            {totalResults > 0 && staffList.length > 0 ? (
               <div className="flex flex-col h-full">
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse">
@@ -238,7 +232,7 @@ export default function NonTeachersClient({ initialStaff }) {
                     </thead>
 
                     <tbody className="divide-y divide-gray-100">
-                      {filteredStaff.slice((currentPage - 1) * ITEMS_PER_PAGE, currentPage * ITEMS_PER_PAGE).map((staff) => (
+                      {staffList.map((staff) => (
                         <tr
                           key={staff._id}
                           className="hover:bg-blue-50/50 transition-colors group"
@@ -311,31 +305,22 @@ export default function NonTeachersClient({ initialStaff }) {
                 </div>
 
                 {/* Pagination UI */}
-                {Math.ceil(filteredStaff.length / ITEMS_PER_PAGE) > 1 && (
-                  <div className="px-6 py-4 flex items-center justify-between border-t border-gray-200 bg-gray-50/50">
-                    <div className="text-sm text-gray-500">
-                      Showing <span className="font-medium">{(currentPage - 1) * ITEMS_PER_PAGE + 1}</span> to <span className="font-medium">{Math.min(currentPage * ITEMS_PER_PAGE, filteredStaff.length)}</span> of <span className="font-medium">{filteredStaff.length}</span> results
-                    </div>
-                    <div className="flex gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
-                        disabled={currentPage === 1}
-                        className="px-3 py-1.5 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                      >
-                        Previous
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setCurrentPage(prev => Math.min(prev + 1, Math.ceil(filteredStaff.length / ITEMS_PER_PAGE)))}
-                        disabled={currentPage === Math.ceil(filteredStaff.length / ITEMS_PER_PAGE)}
-                        className="px-3 py-1.5 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                      >
-                        Next
-                      </button>
-                    </div>
-                  </div>
-                )}
+                <PaginationBar
+                  currentPage={currentPage}
+                  totalPages={totalPages}
+                  totalResults={totalResults}
+                  itemsPerPage={ITEMS_PER_PAGE}
+                  onNavigate={navigateToPage}
+                  pageInput={pageInput}
+                  onPageInputChange={(val) => {
+                    setPageInput(val);
+                    if (pageError) setPageError('');
+                  }}
+                  onGoToPageSubmit={handleGoToPageSubmit}
+                  pageError={pageError}
+                  inputId="nonteacher-directory-page-input"
+                  ariaLabel="Non-Teaching Staff Directory Pagination"
+                />
               </div>
             ) : (
               /* EMPTY STATE */
@@ -349,7 +334,7 @@ export default function NonTeachersClient({ initialStaff }) {
                 </p>
                 <button
                   type="button"
-                  onClick={() => setFilters({ search: '', jobRole: '', experience: '', state: '' })}
+                  onClick={() => clearFilters()}
                   className="px-6 py-2 bg-white border border-gray-300 rounded-lg shadow-sm text-gray-700 font-medium hover:bg-gray-50 hover:text-blue-600 transition-all"
                 >
                   Clear all filters

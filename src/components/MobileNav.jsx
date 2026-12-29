@@ -4,16 +4,17 @@ import { Sheet, SheetContent, SheetTrigger, SheetClose, SheetTitle } from "@/com
 import { useState, useEffect } from "react";
 import { usePathname } from "next/navigation";
 import Link from "next/link";
-import { Menu, LogOut, LayoutDashboard, Shield, Mail, MessageSquare } from "lucide-react";
+import { Menu, LogOut, LayoutDashboard, Shield, Mail, MessageSquare, Bell } from "lucide-react";
 import { navLinks } from "./Nav";
 import { useSession, signOut } from "next-auth/react";
 import { Button } from "./ui/button";
 
 /**
- * @param {{ unreadCount?: number }} [props]
+ * @param {{ unreadCount?: number, notificationUnreadCount?: number }} [props]
  */
 const MobileNav = (props = {}) => {
   const propUnreadCount = props?.unreadCount;
+  const notificationUnreadCount = typeof props?.notificationUnreadCount === 'number' ? props.notificationUnreadCount : 0;
   const pathname = usePathname();
   const { data: session } = useSession();
   const [fetchedUnreadCount, setFetchedUnreadCount] = useState(0);
@@ -91,6 +92,19 @@ const MobileNav = (props = {}) => {
                     </Link>
                   </SheetClose>
                 )}
+
+                <SheetClose asChild>
+                  <Link href="/dashboard">
+                    <Button variant="outline" className="w-full justify-start gap-2 relative border-gray-200 hover:bg-gray-50">
+                      <Bell className="w-4 h-4 text-blue-600" /> Notifications
+                      {notificationUnreadCount > 0 && (
+                        <span className="ml-auto px-2 py-0.5 text-[10px] font-bold bg-red-500 text-white rounded-full">
+                          {notificationUnreadCount > 9 ? '9+' : notificationUnreadCount}
+                        </span>
+                      )}
+                    </Button>
+                  </Link>
+                </SheetClose>
 
                 <SheetClose asChild>
                   <Link href="/inbox">

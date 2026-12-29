@@ -1,12 +1,15 @@
-import { NextResponse } from 'next/server';
+import { after, NextResponse } from 'next/server';
 import mongoose from 'mongoose';
 import { getServerSession, type AuthOptions } from 'next-auth';
 import dbConnect from '@/lib/dbConnect';
 import Application from '@/model/Application';
 import Vacancy from '@/model/Vacancy';
 import { authOptions } from '@/lib/auth';
+import { parsePagination, requireAuth } from '@/lib/security';
+import { checkSharedRateLimitWithMeta, getRequestClientIp } from '@/lib/rateLimit';
+import { createNotificationSafe } from '@/lib/notifications';
 
-export async function GET() {
+export async function GET(req: Request) {
     try {
         const session = await getServerSession(authOptions as AuthOptions);
         const user = session?.user as { id: string; email: string; role: string } | undefined;
@@ -24,12 +27,36 @@ export async function GET() {
             return NextResponse.json([]);
         }
 
-        const applications = await Application.find({ userId: user.id })
-            .populate('vacancyId')
-            .sort({ createdAt: -1 })
-            .lean();
+        const { searchParams } = new URL(req.url);
+        const { page, limit, skip } = parsePagination(searchParams, 50, 100);
+        const filter = { userId: user.id };
 
-        return NextResponse.json(applications);
+        const [applications, total] = await Promise.all([
+            Application.find(filter)
+                .populate('vacancyId')
+                .sort({ createdAt: -1 })
+                .skip(skip)
+                .limit(limit)
+                .lean(),
+            Application.countDocuments(filter),
+        ]);
+
+        const pages = Math.max(1, Math.ceil(total / limit));
+        if (searchParams.get('paginated') === '1') {
+            return NextResponse.json({
+                applications,
+                pagination: { total, page, limit, pages },
+            });
+        }
+
+        return NextResponse.json(applications, {
+            headers: {
+                'X-Total-Count': String(total),
+                'X-Page': String(page),
+                'X-Total-Pages': String(pages),
+                'X-Limit': String(limit),
+            },
+        });
     } catch (error) {
         console.error('Error fetching applications:', error);
         return NextResponse.json(
@@ -41,13 +68,19 @@ export async function GET() {
 
 export async function POST(req: Request) {
     try {
-        const session = await getServerSession(authOptions as AuthOptions);
-        const user = session?.user as { id: string; email: string; role: string } | undefined;
+        const { user, error } = await requireAuth({ checkSuspension: true });
+        if (error) return error;
 
-        if (!user || !user.id) {
+        const clientIp = getRequestClientIp(req);
+        const rate = await checkSharedRateLimitWithMeta(
+            `apply:${user.id}:${clientIp}`,
+            30,
+            60 * 60_000
+        );
+        if (!rate.allowed) {
             return NextResponse.json(
-                { message: 'Unauthorized. Please log in to apply.' },
-                { status: 401 }
+                { message: 'Too many applications submitted. Please try again later.' },
+                { status: 429, headers: { 'Retry-After': String(rate.retryAfterSeconds) } }
             );
         }
 
@@ -89,6 +122,21 @@ export async function POST(req: Request) {
             vacancyId,
             userId: user.id,
         });
+
+        if (vacancy.postedBy && String(vacancy.postedBy) !== String(user.id)) {
+            const posterId = String(vacancy.postedBy);
+            const applicantName = user.name || 'An educator';
+            const jobTitle = vacancy.jobTitle || 'your vacancy';
+            after(async () => {
+                await createNotificationSafe({
+                    userId: posterId,
+                    type: 'application_received',
+                    title: 'New Application Received',
+                    body: `${applicantName} applied for ${jobTitle}.`,
+                    href: `/vacancies/${vacancyId}/applicants`,
+                });
+            });
+        }
 
         return NextResponse.json(
             { message: 'Application submitted successfully', application },

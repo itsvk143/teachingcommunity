@@ -3,6 +3,12 @@ import Consultant from '@/model/Consultant';
 import School from '@/model/School';
 import { normalizeImageUrl } from '@/lib/imageUtils';
 import { checkUserSuspension, getSessionUser, type SessionUser } from '@/lib/security';
+import {
+  checkFallbackRateLimitWithMeta,
+  checkSharedRateLimit,
+  checkSharedRateLimitWithMeta,
+  getRequestClientIp,
+} from '@/lib/rateLimit';
 
 export interface ViewerAccess {
   user: SessionUser | null;
@@ -14,46 +20,12 @@ export interface ViewerAccess {
   emailNormalized: string;
 }
 
-const SENSITIVE_RATE_LIMIT_STORE = new Map<string, { count: number; resetAt: number }>();
-
-function pruneRateLimitStore(now: number) {
-  if (SENSITIVE_RATE_LIMIT_STORE.size < 250) return;
-  for (const [k, v] of SENSITIVE_RATE_LIMIT_STORE.entries()) {
-    if (now > v.resetAt) {
-      SENSITIVE_RATE_LIMIT_STORE.delete(k);
-    }
-  }
-}
-
 export function checkEndpointRateLimitWithMeta(
   key: string,
   maxRequests = 30,
   windowMs = 60_000
 ): { allowed: boolean; remaining: number; retryAfterSeconds: number } {
-  const now = Date.now();
-  pruneRateLimitStore(now);
-  const entry = SENSITIVE_RATE_LIMIT_STORE.get(key);
-  if (!entry || now > entry.resetAt) {
-    SENSITIVE_RATE_LIMIT_STORE.set(key, { count: 1, resetAt: now + windowMs });
-    return {
-      allowed: true,
-      remaining: Math.max(0, maxRequests - 1),
-      retryAfterSeconds: Math.ceil(windowMs / 1000),
-    };
-  }
-  if (entry.count >= maxRequests) {
-    return {
-      allowed: false,
-      remaining: 0,
-      retryAfterSeconds: Math.max(1, Math.ceil((entry.resetAt - now) / 1000)),
-    };
-  }
-  entry.count += 1;
-  return {
-    allowed: true,
-    remaining: Math.max(0, maxRequests - entry.count),
-    retryAfterSeconds: Math.max(1, Math.ceil((entry.resetAt - now) / 1000)),
-  };
+  return checkFallbackRateLimitWithMeta(key, maxRequests, windowMs);
 }
 
 export function checkEndpointRateLimit(
@@ -64,9 +36,10 @@ export function checkEndpointRateLimit(
   return checkEndpointRateLimitWithMeta(key, maxRequests, windowMs).allowed;
 }
 
+export { checkSharedRateLimit, checkSharedRateLimitWithMeta };
+
 export function getClientIp(req: Request): string {
-  const forwarded = req.headers.get('x-forwarded-for') || '';
-  return forwarded.split(',')[0].trim() || req.headers.get('x-real-ip') || 'unknown';
+  return getRequestClientIp(req);
 }
 
 export async function getViewerAccess(sessionUserOverride?: SessionUser | null): Promise<ViewerAccess> {
@@ -195,6 +168,11 @@ export function sanitizeTeacherListItem(doc: unknown, viewer: ViewerAccess): Rec
     currentInstitute: raw.currentInstitute || raw.currentlyWorkingIn,
     currentlyWorkingIn: raw.currentlyWorkingIn,
     languages: Array.isArray(raw.languages) ? raw.languages : [],
+    boards: Array.isArray(raw.boards) ? raw.boards : [],
+    preferedState: Array.isArray(raw.preferedState) ? raw.preferedState : [],
+    isImmediateAvailable: Boolean(raw.isImmediateAvailable),
+    noticePeriod: typeof raw.noticePeriod === 'string' ? raw.noticePeriod : '',
+    hasResume: Boolean(raw.resumeLink && String(raw.resumeLink).trim()),
     isVerified: Boolean(raw.isVerified),
     sequence: raw.sequence,
     contactVisibility: raw.contactVisibility || 'everyone',
@@ -230,6 +208,8 @@ export function sanitizeTeacherDetail(doc: unknown, viewer: ViewerAccess): Recor
     nativeState: raw.nativeState,
     preferedState: raw.preferedState,
     languages: Array.isArray(raw.languages) ? raw.languages : [],
+    isImmediateAvailable: Boolean(raw.isImmediateAvailable),
+    noticePeriod: typeof raw.noticePeriod === 'string' ? raw.noticePeriod : '',
     exams: raw.exams,
     photoUrl: normalizeImageUrl(raw.photoUrl),
     about: raw.about,
