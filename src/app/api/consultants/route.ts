@@ -9,6 +9,7 @@ import {
   pickAllowedFields,
   requireAuth,
   upgradeUserRoleSafely,
+  validateExternalUrlFields,
 } from '@/lib/security';
 import { getViewerAccess, sanitizeConsultantRecord } from '@/lib/privacy';
 import { validateAndNormalizeImageFields } from '@/lib/imageUtils';
@@ -114,6 +115,11 @@ export async function POST(req: Request) {
     const imageValidation = validateAndNormalizeImageFields(safeData, ['logo_url']);
     if (!imageValidation.ok) {
       return NextResponse.json({ error: imageValidation.error }, { status: 400 });
+    }
+
+    const urlValidation = validateExternalUrlFields(safeData, ['website_url']);
+    if (!urlValidation.ok) {
+      return NextResponse.json({ error: urlValidation.error }, { status: 400 });
     }
 
     const slugSource = String(safeData.brand_name || safeData.name || 'consultant');

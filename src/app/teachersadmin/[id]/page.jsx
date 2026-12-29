@@ -2,6 +2,7 @@
 
 import { useRouter, useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
+import { isSafeHttpUrl } from '@/lib/imageUtils';
 
 export default function TeacherDetailsPage() {
   const router = useRouter();
@@ -76,13 +77,17 @@ export default function TeacherDetailsPage() {
 
         <div className="flex gap-4 mt-4">
           {teacher.about && (
-            <p><strong>About:</strong> <a href={teacher.about} className="text-blue-600 underline" target="_blank">View</a></p>
+            isSafeHttpUrl(teacher.about) ? (
+              <p><strong>About:</strong> <a href={teacher.about.trim()} className="text-blue-600 underline" target="_blank" rel="noopener noreferrer">View</a></p>
+            ) : (
+              <p><strong>About:</strong> {teacher.about}</p>
+            )
           )}
-          {teacher.resumeLink && (
-            <p><strong>Resume:</strong> <a href={teacher.resumeLink} className="text-blue-600 underline" target="_blank">Download</a></p>
+          {isSafeHttpUrl(teacher.resumeLink) && (
+            <p><strong>Resume:</strong> <a href={teacher.resumeLink.trim()} className="text-blue-600 underline" target="_blank" rel="noopener noreferrer">Download</a></p>
           )}
-          {teacher.teachingVideoLink && (
-            <p><strong>Teaching Video:</strong> <a href={teacher.teachingVideoLink} className="text-blue-600 underline" target="_blank">Watch</a></p>
+          {isSafeHttpUrl(teacher.teachingVideoLink) && (
+            <p><strong>Teaching Video:</strong> <a href={teacher.teachingVideoLink.trim()} className="text-blue-600 underline" target="_blank" rel="noopener noreferrer">Watch</a></p>
           )}
         </div>
       </div>

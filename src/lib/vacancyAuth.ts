@@ -11,6 +11,7 @@ export interface AuthUserMinimal {
   id: string;
   email?: string | null;
   role?: string | null;
+  emailVerified?: boolean;
 }
 
 /**
@@ -40,7 +41,7 @@ export async function isAuthorizedForVacancy(
       {
         $or: [
           { owner_user_id: user.id },
-          ...(userEmail ? [{ email: userEmail }] : []),
+          ...(userEmail && user.emailVerified !== false ? [{ email: userEmail }] : []),
         ],
       },
       { is_approved: { $ne: false } },

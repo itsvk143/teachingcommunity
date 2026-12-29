@@ -32,7 +32,7 @@ export async function PATCH(
       );
     }
 
-    if (!enforceDiscussionRateLimit('edit', req, sessionUser.id)) {
+    if (!(await enforceDiscussionRateLimit('edit', req, sessionUser.id))) {
       return NextResponse.json(
         { error: 'Too many edit requests. Please wait a moment.' },
         { status: 429 }

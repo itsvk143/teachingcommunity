@@ -8,6 +8,7 @@ import {
   pickAllowedFields,
   requireAuth,
   upgradeUserRoleSafely,
+  validateExternalUrlFields,
 } from '@/lib/security';
 import {
   getViewerAccess,
@@ -134,6 +135,15 @@ export async function POST(req: Request) {
     const imageValidation = validateAndNormalizeImageFields(safeData, ['photoUrl']);
     if (!imageValidation.ok) {
       return NextResponse.json({ error: imageValidation.error }, { status: 400 });
+    }
+
+    const urlValidation = validateExternalUrlFields(
+      safeData,
+      ['resumeLink', 'introVideoLink'],
+      ['socialLinks']
+    );
+    if (!urlValidation.ok) {
+      return NextResponse.json({ error: urlValidation.error }, { status: 400 });
     }
 
     const rawName = typeof safeData.name === 'string' ? safeData.name.trim() : '';

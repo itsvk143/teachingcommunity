@@ -33,7 +33,7 @@ export async function POST(
       );
     }
 
-    if (!enforceDiscussionRateLimit('vote', req, userId)) {
+    if (!(await enforceDiscussionRateLimit('vote', req, userId))) {
       const rl = rateLimitExceededResponse('vote', 'Too many vote requests. Please slow down.');
       return NextResponse.json(rl.body, { status: rl.status, headers: rl.headers });
     }

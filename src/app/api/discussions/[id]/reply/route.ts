@@ -36,7 +36,7 @@ export async function POST(
       );
     }
 
-    if (!enforceDiscussionRateLimit('reply', req, userId)) {
+    if (!(await enforceDiscussionRateLimit('reply', req, userId))) {
       const rl = rateLimitExceededResponse('reply', 'Rate limit exceeded. Please wait before posting another reply.');
       return NextResponse.json(rl.body, { status: rl.status, headers: rl.headers });
     }

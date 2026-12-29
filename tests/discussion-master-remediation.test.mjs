@@ -68,9 +68,9 @@ test('Phase 2: GET & PATCH /api/discussions/[id] use MongoDB $slice pagination a
       DISCUSSION_REPORT_REASONS: ['spam', 'harassment', 'misinformation', 'off_topic', 'pii_exposure', 'other'],
       MAX_REPORTS_PER_TARGET: 25,
     },
-    '@/lib/privacy': {
-      checkEndpointRateLimit: () => true,
-      getClientIp: () => '127.0.0.1',
+    '@/lib/rateLimit': {
+      checkSharedRateLimitWithMeta: async () => ({ allowed: true, remaining: 10, retryAfterSeconds: 60 }),
+      getRequestClientIp: () => '127.0.0.1',
     },
   });
 

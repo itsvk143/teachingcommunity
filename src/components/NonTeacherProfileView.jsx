@@ -8,14 +8,17 @@ import {
   Facebook, Instagram, Twitter, MessageCircle, Link as LinkIcon, Award, Send, X
 } from 'lucide-react';
 
-import { normalizeImageUrl } from '@/lib/imageUtils';
+import { isSafeHttpUrl, normalizeImageUrl } from '@/lib/imageUtils';
 import toast from 'react-hot-toast';
 
 const ensureAbsoluteUrl = (url) => {
-  if (!url) return '#';
-  if (url.startsWith('/')) return url;
-  if (url.startsWith('http://') || url.startsWith('https://')) return url;
-  return `https://${url}`;
+  if (!url || typeof url !== 'string') return '#';
+  const trimmed = url.trim();
+  if (!trimmed || trimmed.startsWith('//')) return '#';
+  if (trimmed.startsWith('/')) return trimmed;
+  if (isSafeHttpUrl(trimmed)) return trimmed;
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)) return '#';
+  return `https://${trimmed}`;
 };
 
 const getDirectImageUrl = normalizeImageUrl;
@@ -166,8 +169,8 @@ const NonTeacherProfileView = ({ profile, isAdmin = false, canMessage }) => {
                     <Send className="w-4 h-4" /> Message / Offer
                   </button>
                 )}
-                {profile.resumeLink && showContact && (
-                  <a href={profile.resumeLink} target="_blank" rel="noopener noreferrer"
+                {isSafeHttpUrl(profile.resumeLink) && showContact && (
+                  <a href={profile.resumeLink.trim()} target="_blank" rel="noopener noreferrer"
                     className="flex items-center justify-center gap-2 bg-green-600 hover:bg-green-700 text-white px-6 py-2.5 rounded-lg font-semibold transition shadow-sm hover:shadow-md transform hover:-translate-y-0.5">
                     <FileText className="w-4 h-4" /> Download Resume
                   </a>
@@ -339,22 +342,22 @@ const NonTeacherProfileView = ({ profile, isAdmin = false, canMessage }) => {
 
                 <div className="grid grid-cols-4 gap-2">
                   {social.linkedin && (
-                    <a href={ensureAbsoluteUrl(social.linkedin)} target="_blank" className="flex items-center justify-center aspect-square bg-gray-50 rounded-xl hover:bg-[#0077b5] hover:text-white transition-all text-gray-600 group">
+                    <a href={ensureAbsoluteUrl(social.linkedin)} target="_blank" rel="noopener noreferrer" className="flex items-center justify-center aspect-square bg-gray-50 rounded-xl hover:bg-[#0077b5] hover:text-white transition-all text-gray-600 group">
                       <Linkedin className="w-6 h-6 group-hover:scale-110 transition-transform" />
                     </a>
                   )}
                   {social.twitter && (
-                    <a href={ensureAbsoluteUrl(social.twitter)} target="_blank" className="flex items-center justify-center aspect-square bg-gray-50 rounded-xl hover:bg-[#1DA1F2] hover:text-white transition-all text-gray-600 group">
+                    <a href={ensureAbsoluteUrl(social.twitter)} target="_blank" rel="noopener noreferrer" className="flex items-center justify-center aspect-square bg-gray-50 rounded-xl hover:bg-[#1DA1F2] hover:text-white transition-all text-gray-600 group">
                       <Twitter className="w-6 h-6 group-hover:scale-110 transition-transform" />
                     </a>
                   )}
                   {social.facebook && (
-                    <a href={ensureAbsoluteUrl(social.facebook)} target="_blank" className="flex items-center justify-center aspect-square bg-gray-50 rounded-xl hover:bg-[#4267B2] hover:text-white transition-all text-gray-600 group">
+                    <a href={ensureAbsoluteUrl(social.facebook)} target="_blank" rel="noopener noreferrer" className="flex items-center justify-center aspect-square bg-gray-50 rounded-xl hover:bg-[#4267B2] hover:text-white transition-all text-gray-600 group">
                       <Facebook className="w-6 h-6 group-hover:scale-110 transition-transform" />
                     </a>
                   )}
                   {social.instagram && (
-                    <a href={ensureAbsoluteUrl(social.instagram)} target="_blank" className="flex items-center justify-center aspect-square bg-gray-50 rounded-xl hover:bg-[#E1306C] hover:text-white transition-all text-gray-600 group">
+                    <a href={ensureAbsoluteUrl(social.instagram)} target="_blank" rel="noopener noreferrer" className="flex items-center justify-center aspect-square bg-gray-50 rounded-xl hover:bg-[#E1306C] hover:text-white transition-all text-gray-600 group">
                       <Instagram className="w-6 h-6 group-hover:scale-110 transition-transform" />
                     </a>
                   )}

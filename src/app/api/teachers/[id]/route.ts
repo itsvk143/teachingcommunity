@@ -2,7 +2,12 @@ import { NextResponse } from 'next/server';
 import { isValidObjectId, Types } from 'mongoose';
 import dbConnect from '@/lib/dbConnect';
 import Teacher from '@/model/Teacher';
-import { isOwnerOrAdmin, pickAllowedFields, requireAuth } from '@/lib/security';
+import {
+  isOwnerOrAdmin,
+  pickAllowedFields,
+  requireAuth,
+  validateExternalUrlFields,
+} from '@/lib/security';
 import { getViewerAccess, sanitizeTeacherDetail } from '@/lib/privacy';
 import { validateAndNormalizeImageFields } from '@/lib/imageUtils';
 import { normalizeLanguagesInput } from '@/utils/locations';
@@ -141,6 +146,15 @@ export async function PUT(
       return NextResponse.json({ error: imageValidation.error }, { status: 400 });
     }
 
+    const urlValidation = validateExternalUrlFields(
+      safeUpdateData,
+      ['resumeLink', 'teachingVideoLink'],
+      ['socialLinks']
+    );
+    if (!urlValidation.ok) {
+      return NextResponse.json({ error: urlValidation.error }, { status: 400 });
+    }
+
     if (typeof safeUpdateData.email === 'string') {
       safeUpdateData.email = safeUpdateData.email.trim().toLowerCase();
     }
@@ -215,7 +229,7 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { user, error } = await requireAuth();
+    const { user, error } = await requireAuth({ checkSuspension: true });
     if (error) return error;
 
     const { id } = await params;

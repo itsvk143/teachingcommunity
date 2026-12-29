@@ -106,7 +106,7 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { user, error } = await requireAuth();
+    const { user, error } = await requireAuth({ checkSuspension: true });
     if (error) return error;
 
     const { id } = await params;

@@ -32,7 +32,7 @@ test('Manual registration remains default, isolated from parsing, and never stor
 test('Parse and Validate APIs enforce auth, suspension, rate limit, memory cleanup, and zero permanent storage', () => {
   const parseRoute = read('src/app/api/teacher/resume/parse/route.ts');
   assert.match(parseRoute, /requireAuth\(\{\s*checkSuspension:\s*true\s*\}\)/);
-  assert.match(parseRoute, /checkEndpointRateLimit\(`resume_parse:/);
+  assert.match(parseRoute, /checkSharedRateLimitWithMeta\(`resume_parse:/);
   assert.match(parseRoute, /fileBuffer\.fill\(0\)/);
   assert.match(parseRoute, /Cache-Control': 'no-store/);
   assert.doesNotMatch(parseRoute, /writeFile|createWriteStream|cloudinary|s3|gridfs|vercel\/blob/i);

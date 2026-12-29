@@ -1,6 +1,6 @@
 import { canRoleAccessDiscussionCategory } from '@/lib/discussionCategories';
 import { DISCUSSION_LIMITS } from '@/lib/discussionLimits';
-import { checkEndpointRateLimit, getClientIp } from '@/lib/privacy';
+import { checkSharedRateLimitWithMeta, getRequestClientIp } from '@/lib/rateLimit';
 import type { SessionUser } from '@/lib/security';
 import { DISCUSSION_REPORT_REASONS } from '@/model/Discussion';
 
@@ -32,14 +32,20 @@ export function buildDiscussionViewer(
   };
 }
 
-export function enforceDiscussionRateLimit(
+export async function enforceDiscussionRateLimit(
   action: DiscussionRateAction,
   req: Request,
   userId?: string | null
-): boolean {
+): Promise<boolean> {
   const config = DISCUSSION_LIMITS.RATE_LIMITS[action];
-  const actorKey = userId && String(userId).trim() ? String(userId).trim() : getClientIp(req);
-  return checkEndpointRateLimit(`discussion:${action}:${actorKey}`, config.maxRequests, config.windowMs);
+  const actorKey =
+    userId && String(userId).trim() ? String(userId).trim() : getRequestClientIp(req);
+  const res = await checkSharedRateLimitWithMeta(
+    `discussion:${action}:${actorKey}`,
+    config.maxRequests,
+    config.windowMs
+  );
+  return res.allowed;
 }
 
 export function rateLimitExceededResponse(

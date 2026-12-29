@@ -5,7 +5,8 @@ import HomeTuition from '@/model/HomeTuition';
 import Message from '@/model/Message';
 import User from '@/model/User';
 import { requireAuth } from '@/lib/security';
-import { checkEndpointRateLimit, getClientIp, getViewerAccess } from '@/lib/privacy';
+import { getViewerAccess } from '@/lib/privacy';
+import { checkSharedRateLimitWithMeta, getRequestClientIp } from '@/lib/rateLimit';
 import { createNotificationSafe } from '@/lib/notifications';
 
 export async function POST(
@@ -13,11 +14,12 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const clientIp = getClientIp(req);
-    if (!checkEndpointRateLimit(`hometuition-enquire:${clientIp}`, 20, 60_000)) {
+    const clientIp = getRequestClientIp(req);
+    const rate = await checkSharedRateLimitWithMeta(`hometuition-enquire:${clientIp}`, 20, 60_000);
+    if (!rate.allowed) {
       return NextResponse.json(
         { error: 'Too many enquiry requests. Please try again later.' },
-        { status: 429 }
+        { status: 429, headers: { 'Retry-After': String(rate.retryAfterSeconds) } }
       );
     }
 

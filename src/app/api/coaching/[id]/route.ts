@@ -3,7 +3,12 @@ import { isValidObjectId } from 'mongoose';
 import dbConnect from '@/lib/dbConnect';
 import Coaching from '@/model/Coaching';
 import slugify from 'slugify';
-import { isOwnerOrAdmin, pickAllowedFields, requireAuth } from '@/lib/security';
+import {
+  isOwnerOrAdmin,
+  pickAllowedFields,
+  requireAuth,
+  validateExternalUrlFields,
+} from '@/lib/security';
 import { getViewerAccess, isRecordOwner, sanitizeCoachingRecord } from '@/lib/privacy';
 import { validateAndNormalizeImageFields } from '@/lib/imageUtils';
 
@@ -166,6 +171,11 @@ export async function PUT(
     );
     if (!imageValidation.ok) {
       return NextResponse.json({ error: imageValidation.error }, { status: 400 });
+    }
+
+    const urlValidation = validateExternalUrlFields(safeUpdate, ['website_url', 'enquiry_link']);
+    if (!urlValidation.ok) {
+      return NextResponse.json({ error: urlValidation.error }, { status: 400 });
     }
 
     if (typeof safeUpdate.name === 'string' && safeUpdate.name && safeUpdate.name !== coaching.name) {

@@ -2,22 +2,15 @@ import { isValidObjectId } from 'mongoose';
 import { NextResponse } from 'next/server';
 import dbConnect from '@/lib/dbConnect';
 import User from '@/model/User';
-import { getServerSession, type AuthOptions } from 'next-auth';
-import { authOptions } from '@/lib/auth';
+import { requireAdmin } from '@/lib/security';
 
 export async function POST(
     req: Request,
     { params }: { params: Promise<{ userId: string }> } // Await params in next 15
 ) {
     try {
-        const session = await getServerSession(authOptions as AuthOptions);
-
-        if (!session?.user || (session.user as { role?: string }).role !== 'admin') {
-            return NextResponse.json(
-                { error: 'Unauthorized: Admin access required.' },
-                { status: 403 }
-            );
-        }
+        const { error } = await requireAdmin();
+        if (error) return error;
 
         const { userId } = await params;
         if (!isValidObjectId(userId)) {

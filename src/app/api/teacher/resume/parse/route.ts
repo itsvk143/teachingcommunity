@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/security';
-import { checkEndpointRateLimit, getClientIp } from '@/lib/privacy';
+import { checkSharedRateLimitWithMeta, getRequestClientIp } from '@/lib/rateLimit';
 import {
   RESUME_PROCESSING_LIMITS,
   checkAndTrackSessionResumeFingerprint,
@@ -19,11 +19,12 @@ export async function POST(req: Request) {
     const { user, error } = await requireAuth({ checkSuspension: true });
     if (error) return error;
 
-    const actorKey = user.id || user.email || getClientIp(req);
-    if (!checkEndpointRateLimit(`resume_parse:${actorKey}`, 10, 60_000)) {
+    const actorKey = user.id || user.email || getRequestClientIp(req);
+    const rate = await checkSharedRateLimitWithMeta(`resume_parse:${actorKey}`, 10, 60_000);
+    if (!rate.allowed) {
       return NextResponse.json(
         { error: 'Too many resume uploads. Please wait a minute before trying again.' },
-        { status: 429 }
+        { status: 429, headers: { 'Retry-After': String(rate.retryAfterSeconds) } }
       );
     }
 

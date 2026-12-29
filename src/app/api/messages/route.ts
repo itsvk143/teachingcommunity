@@ -12,7 +12,7 @@ import StudentProfile from '@/model/StudentProfile';
 import Teacher from '@/model/Teacher';
 import NonTeacher from '@/model/NonTeacher';
 import { checkUserSuspension } from '@/lib/security';
-import { checkEndpointRateLimit, getClientIp } from '@/lib/privacy';
+import { checkSharedRateLimitWithMeta, getRequestClientIp } from '@/lib/rateLimit';
 
 /* =======================================
    GET: Fetch all messages for the recipient
@@ -76,9 +76,13 @@ export async function GET() {
 ======================================= */
 export async function POST(req: Request) {
     try {
-        const clientIp = getClientIp(req);
-        if (!checkEndpointRateLimit(`messages-post:${clientIp}`, 30, 60_000)) {
-            return NextResponse.json({ error: 'Too many messages sent. Please wait.' }, { status: 429 });
+        const clientIp = getRequestClientIp(req);
+        const rate = await checkSharedRateLimitWithMeta(`messages-post:${clientIp}`, 30, 60_000);
+        if (!rate.allowed) {
+            return NextResponse.json(
+                { error: 'Too many messages sent. Please wait.' },
+                { status: 429, headers: { 'Retry-After': String(rate.retryAfterSeconds) } }
+            );
         }
 
         const session = await getServerSession(authOptions as AuthOptions);
